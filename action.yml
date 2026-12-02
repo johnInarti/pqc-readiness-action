@@ -116,6 +116,9 @@ outputs:
   truncated:
     description: 'true when the scan could not read everything, so a clean result must not be read as clean.'
     value: ${{ steps.scan.outputs.truncated }}
+  advisories:
+    description: 'Number of post-quantum algorithm families found in code whose status is under review (today: FN-DSA / Falcon). An advisory only: it never adds to findings, the badge, the baseline or any gate.'
+    value: ${{ steps.scan.outputs.advisories }}
 
 runs:
   using: 'composite'

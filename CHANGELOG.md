@@ -5,6 +5,43 @@ built-ins and two files — so the SHA is the entire trust boundary.
 
 ---
 
+## v1.3.0
+
+### A third status: under review, for FN-DSA / Falcon
+
+Until now a component was either quantum-vulnerable or quantum-resistant. FN-DSA / Falcon fits
+neither honestly. It is a post-quantum signature and nobody with authority has said otherwise, but:
+it scales security by the ring degree with the module rank fixed at 2 (Falcon specification v1.2,
+§2.3.1 and Table 3.3); the November 2026 Anthropic paper on module lattices says in §9.6 (p. 50)
+*"The keys of Falcon are not treated"*; and FIPS 206 is still a draft, with a public question to
+NIST on pqc-forum (1 December 2026) not yet answered. Every quote, with its source and the date it
+was read, is in `FUENTES-FN-DSA-2026-12.md`.
+
+So FN-DSA / Falcon now gets `fractalai:status = en-revision` ("under review") with a one-line
+reason and links. It is an **advisory**: it never adds to `findings`, the badge, the baseline or any
+gate. It appears in the CBOM, in SARIF at level `note` without a security severity, in the report,
+in the pull-request comment, in the job summary, and in a new `advisories` output. The wording never
+says the scheme is broken, because nothing says it is.
+
+Every component now also carries `fractalai:status` (`vulnerable`, `resistant` or `en-revision`), so
+consumers no longer have to infer the status from `fractalai:quantum_vulnerable` alone.
+
+### The trap: Falcon is also a web framework
+
+A bare `falcon` would flag every service built on the Falcon WSGI framework. Detection requires
+cryptographic context: a parameter size (`Falcon-512`, `falcon_1024`, `FALCON512`,
+`Falcon-padded-512`), the standard's name (`FN-DSA`, `fn_dsa`, `FIPS 206`) or a post-quantum library
+module (`pqcrypto-falcon`, Bouncy Castle's `pqc.crypto.falcon`). The suite checks `import falcon`,
+`falcon.App()`, `falcon==3.1.3`, `falcon-cors`, "falconry", "Falcon 9" and `falconCount := 512`, and
+none of them is flagged.
+
+### Fixed: FN-DSA was reported as legacy DSA
+
+The DSA rule excluded `ML-DSA` and `SLH-DSA` but not `FN-DSA`, so `FN-DSA` was matched and reported
+as legacy DSA, a quantum-vulnerable signature. It no longer is.
+
+---
+
 ## v1.2.0
 
 One mechanism, and it is a different kind of thing from everything else in this action.

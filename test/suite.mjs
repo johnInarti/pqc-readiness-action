@@ -763,6 +763,102 @@ check('real truncation still shouts, and marks the badge and the output', () => 
   assert(/truncated=true/.test(fs.readFileSync(go, 'utf8')), 'the truncated output was not set');
 });
 
+// ─────────────── FN-DSA / Falcon: tercer estado «en revisión», nunca «vulnerable» ───────────────
+const prop = (c, n) => ((c.properties || []).find((p) => p.name === n) || {}).value;
+const reviewComp = (doc) => doc.components.find((c) => prop(c, 'fractalai:status') === 'en-revision');
+
+check('detects every crypto spelling of FN-DSA / Falcon as under review', () => {
+  const spellings = [
+    'oqs.Signature("Falcon-512")', 'oqs.Signature("Falcon-1024")', 'OQS_SIG_alg_falcon_512',
+    'OQS_SIG_alg_falcon_padded_1024', 'PQCLEAN_FALCON512_CLEAN_crypto_sign', 'from pqcrypto.sign.falcon_1024 import sign',
+    'import { falcon512 } from "@noble/post-quantum/falcon"', 'use pqcrypto_falcon::falcon1024;', 'const alg = "FN-DSA";',
+    'let k = fn_dsa::KeyPairGenerator::default();', 'const std = "FIPS 206";', 'import org.bouncycastle.pqc.crypto.falcon.FalconSigner;',
+  ];
+  for (const [i, line] of spellings.entries()) {
+    const d = fixture(`fal${i}`, { 'a.src.ts': line + '\n' });
+    run([`--path=${d}`, `--output=fal${i}.json`]);
+    const doc = cbom(`fal${i}.json`);
+    const c = reviewComp(doc);
+    assert(c, `not detected as under review: ${line}`);
+    assert(Number(prop(c, 'fractalai:occurrences')) >= 1, `no code occurrence counted for: ${line}`);
+    assert(vulnNames(doc).length === 0, `reported as VULNERABLE: ${line} -> ${vulnNames(doc)}`);
+  }
+});
+
+check('the Falcon WSGI web framework and the word "falcon" are never flagged', () => {
+  const d = fixture('falconweb', {
+    'app.py': 'import falcon\nfrom falcon import App, Request\napp = falcon.App()\nclass Res:\n    def on_get(self, req: falcon.Request, resp):\n        resp.status = falcon.HTTP_200\n',
+    'requirements.txt': 'falcon==3.1.3\nfalcon-cors>=1.1\n',
+    'pyproject.toml': '[project]\ndependencies = ["falcon>=3.1", "falcon-auth2"]\n',
+    'b.ts': 'const hobby = "falconry"; const bird = "Peregrine Falcon"; const jet = "Falcon 9"; const port = 5120;\n',
+    'c.go': 'falconCount := 512\nvar FalconHeavy = 1024\n',
+  });
+  run([`--path=${d}`, '--output=falconweb.json']);
+  const doc = cbom('falconweb.json');
+  assert(!reviewComp(doc), `the Falcon web framework or plain prose was flagged: ${JSON.stringify(reviewComp(doc)?.evidence)}`);
+  assert(vulnNames(doc).length === 0, `false positive: ${vulnNames(doc)}`);
+});
+
+check('FN-DSA is no longer misreported as legacy DSA', () => {
+  const d = fixture('fndsa', { 'a.ts': 'const a = "FN-DSA-512", b = "FN_DSA_1024", c = "fndsa";\n' });
+  run([`--path=${d}`, '--output=fndsa.json']);
+  const doc = cbom('fndsa.json');
+  assert(!vulnNames(doc).includes('DSA'), 'FN-DSA was reported as legacy DSA');
+  assert(reviewComp(doc), 'FN-DSA was not reported as under review');
+});
+
+check('the advisory changes no count, badge, baseline or gate', () => {
+  const d = fixture('advnum', { 'a.ts': 'const s = oqs.Signature("Falcon-512");\nconst k = crypto.createECDH("prime256v1");\n' });
+  const only = fixture('advonly', { 'a.ts': 'const s = oqs.Signature("Falcon-1024");\n' });
+  const go = path.join(WORK, 'go-adv.txt');
+  fs.writeFileSync(go, '');
+  const r = run([`--path=${only}`, '--output=advonly.json', '--badge=adv-badge.json', '--fail-on-findings=true',
+    '--baseline=adv-base.json', '--write-baseline=true'], { GITHUB_OUTPUT: go });
+  assert(r.code === 0, `fail-on-findings tripped on an advisory alone (exit ${r.code})`);
+  const outs = fs.readFileSync(go, 'utf8');
+  assert(/findings=0/.test(outs), 'the advisory was counted as a finding');
+  assert(/advisories=1/.test(outs), 'the advisories output was not published');
+  assert(/nothing matched/.test(fs.readFileSync(path.join(WORK, 'adv-badge.json'), 'utf8')), 'the badge moved because of an advisory');
+  const base = JSON.parse(fs.readFileSync(path.join(WORK, 'adv-base.json'), 'utf8'));
+  assert(Object.keys(base.counts).length === 0, `the advisory entered the baseline: ${JSON.stringify(base.counts)}`);
+  const total = (doc) => doc.metadata.properties.find((p) => p.name === 'fractalai:occurrences_total').value;
+  const ctl = fixture('advctl', { 'a.ts': 'const s = 1;\nconst k = crypto.createECDH("prime256v1");\n' });
+  run([`--path=${d}`, '--output=advnum.json']);
+  run([`--path=${ctl}`, '--output=advctl.json']);
+  assert(total(cbom('advnum.json')) === total(cbom('advctl.json')),
+    `occurrences_total counted the advisory: ${total(cbom('advnum.json'))} vs ${total(cbom('advctl.json'))} without it`);
+});
+
+check('the advisory travels in the CBOM, SARIF (note) and report, and never says broken', () => {
+  const d = fixture('advout', { 'sig.py': 'signer = oqs.Signature("Falcon-512")\n' });
+  run([`--path=${d}`, '--output=advout.json', '--sarif=advout.sarif', '--report=advout.md']);
+  const c = reviewComp(cbom('advout.json'));
+  assert(c && c['bom-ref'] === 'crypto/under-review/fn-dsa', 'missing under-review component');
+  assert(prop(c, 'fractalai:status_label') === 'under review', 'missing English status label');
+  assert(/rango fijo 2/.test(prop(c, 'fractalai:advisory_es')), 'missing Spanish one-line reason');
+  assert(/Falcon keys/.test(prop(c, 'fractalai:advisory')) && /FIPS 206/.test(prop(c, 'fractalai:advisory')), 'advisory reason incomplete');
+  assert(/cirg\.org/.test(prop(c, 'fractalai:advisory_sources')) && /formal-math/.test(prop(c, 'fractalai:advisory_sources')), 'advisory sources missing');
+  assert(c.evidence.occurrences[0].location === 'sig.py', 'advisory location missing');
+  const sarif = JSON.parse(fs.readFileSync(path.join(WORK, 'advout.sarif'), 'utf8'));
+  const res = sarif.runs[0].results.filter((x) => x.ruleId === 'pqc/fn-dsa-under-review');
+  assert(res.length === 1 && res.every((x) => x.level === 'note'), 'SARIF advisory missing or not at level note');
+  const rule = sarif.runs[0].tool.driver.rules.find((x) => x.id === 'pqc/fn-dsa-under-review');
+  assert(rule && !rule.properties['security-severity'], 'the advisory rule carries a security severity');
+  const md = fs.readFileSync(path.join(WORK, 'advout.md'), 'utf8');
+  assert(/Under review \(advisory, not counted\)/.test(md), 'the report has no under-review section');
+  const all = [JSON.stringify(cbom('advout.json')), JSON.stringify(sarif), md].join('\n');
+  assert(!/broken|\broto\b|\brota\b/i.test(all), 'an output calls FN-DSA broken');
+});
+
+check('a Falcon mention only in docs or comments is inventoried but not advised in SARIF', () => {
+  const d = fixture('advdoc', { 'README.md': 'We evaluated Falcon-512.\n', 'a.ts': '// TODO: try FN-DSA later\n' });
+  run([`--path=${d}`, '--output=advdoc.json', '--sarif=advdoc.sarif']);
+  const c = reviewComp(cbom('advdoc.json'));
+  assert(c && prop(c, 'fractalai:occurrences') === '0', 'doc/comment mentions counted as code');
+  const sarif = JSON.parse(fs.readFileSync(path.join(WORK, 'advdoc.sarif'), 'utf8'));
+  assert(!sarif.runs[0].results.some((x) => x.ruleId === 'pqc/fn-dsa-under-review'), 'SARIF annotated a doc mention');
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');

@@ -46,7 +46,7 @@ async function api(method, url, body) {
 
 /** Las familias presentes, leídas del propio CBOM: una sola fuente para el log y el comentario. */
 function familiesFromCbom() {
-  if (!CBOM || !fs.existsSync(CBOM)) return { vulnerable: [], resistant: [], limits: '' };
+  if (!CBOM || !fs.existsSync(CBOM)) return { vulnerable: [], resistant: [], review: [], limits: '' };
   try {
     const doc = JSON.parse(fs.readFileSync(CBOM, 'utf8'));
     const prop = (c, n) => (c.properties || []).find((p) => p.name === n)?.value;
@@ -62,17 +62,25 @@ function familiesFromCbom() {
       }))
       .filter((f) => f.count > 0)
       .sort((a, b) => b.count - a.count);
+    // Un componente en revision lleva `quantum_vulnerable: false` (no se afirma que sea vulnerable),
+    // pero NO puede salir en «ya resistente» sin matiz: eso es justo lo que el aviso existe para no
+    // afirmar. Se separa por `fractalai:status`.
     const resistant = (doc.components || [])
       .filter((c) => prop(c, 'fractalai:quantum_vulnerable') === 'false')
+      .filter((c) => prop(c, 'fractalai:status') !== 'en-revision')
       .map((c) => c.name);
+    const review = (doc.components || [])
+      .filter((c) => prop(c, 'fractalai:status') === 'en-revision')
+      .filter((c) => Number(prop(c, 'fractalai:occurrences') || 0) > 0)
+      .map((c) => ({ name: c.name, advisory: prop(c, 'fractalai:advisory') || '', sources: (prop(c, 'fractalai:advisory_sources') || '').split(' ').filter(Boolean) }));
     const limits = (doc.metadata?.properties || []).find((p) => p.name === 'fractalai:coverage_limits')?.value || '';
-    return { vulnerable, resistant, limits };
+    return { vulnerable, resistant, review, limits };
   } catch {
-    return { vulnerable: [], resistant: [], limits: '' };
+    return { vulnerable: [], resistant: [], review: [], limits: '' };
   }
 }
 
-const { vulnerable, resistant, limits } = familiesFromCbom();
+const { vulnerable, resistant, review, limits } = familiesFromCbom();
 const up = Number(INCREASED) || 0;
 const down = Number(DECREASED) || 0;
 const truncated = TRUNCATED === 'true';
@@ -105,6 +113,11 @@ if (vulnerable.length) {
 }
 
 if (resistant.length) lines.push('', `Already quantum-resistant here: ${resistant.join(', ')}.`);
+
+for (const r of review) {
+  const links = r.sources.map((u, i) => `[${i + 1}](${u})`).join(' ');
+  lines.push('', `> **Under review (advisory, not counted):** ${r.name}. ${r.advisory}${links ? ` Sources: ${links}` : ''}`);
+}
 
 if (truncated) {
   lines.push('', `> **This scan did not read everything.** ${limits} A clean result must not be read as clean.`);

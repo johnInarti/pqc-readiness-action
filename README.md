@@ -44,7 +44,8 @@ push, for free.
 - Scans your manifests and source for known quantum-vulnerable primitives: RSA, ECDSA,
   ECDH/X25519, Ed25519/EdDSA, Diffie-Hellman, DSA.
 - Also reports what is **already quantum-resistant** (ML-DSA, ML-KEM, SLH-DSA, AES-256,
-  SHA-2/3), so the inventory is not one-sided.
+  SHA-2/3), so the inventory is not one-sided, and flags FN-DSA / Falcon as **under review**
+  (an advisory that changes no count; see below).
 - Emits a **CycloneDX 1.6 CBOM** (Cryptographic Bill of Materials, ECMA-424) with
   `cryptographic-asset` components — the format regulators and SBOM tooling already read.
 - Writes a table to your GitHub job summary and exposes `findings` / `cbom` as outputs.
@@ -82,6 +83,42 @@ whose validity must outlive it: firmware, trust roots, code signing, long-dated 
 RSA is ranked with the first group even though it also signs. A static scan cannot tell key
 transport from signing, and where the two readings differ we take the one that implies retroactive
 exposure. That is stated here rather than hidden inside a score.
+
+## A third status: under review (FN-DSA / Falcon)
+
+Since v1.3.0 a component can be **vulnerable**, **resistant**, or **under review** (`en-revision`
+in the CBOM). Today exactly one family carries the third status: **FN-DSA / Falcon**, the
+NTRU-lattice signature that NIST is standardising as FIPS 206, which is still a draft.
+
+It is **not** reported as vulnerable, and nothing here says it is. The reason it is not listed as
+plainly resistant either, in one line:
+
+> Scales security by the ring degree with the module rank fixed at 2; the November 2026 Anthropic
+> result did not treat Falcon keys; NIST has not ruled on it (FIPS 206 is still a draft).
+
+Every part of that line comes from a primary source, quoted with section and page in
+[`FUENTES-FN-DSA-2026-12.md`](FUENTES-FN-DSA-2026-12.md): the Falcon specification (rank-2 NTRU
+module over Z[x]/(x^n+1), levels I and V by n = 512 and 1024), the Anthropic paper
+(§9.6, p. 50: *"The keys of Falcon are not treated"*; it also calls its own algorithms galactic and
+not practical for the ML-KEM and ML-DSA parameter sets), the
+[CIRG statement](https://cirg.org/statements/1/) and the open
+[question to NIST on pqc-forum](https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/lqP1B620Eus).
+
+What the advisory does and does not touch:
+
+- It **never** adds to `findings`, the badge, the baseline, `fail-on-findings` or
+  `fail-on-increase`. It has its own output, `advisories`.
+- It appears in the CBOM (`fractalai:status = en-revision`, `fractalai:advisory`,
+  `fractalai:advisory_es`, `fractalai:advisory_sources`), in SARIF at level `note` with no
+  security severity, in the written report, in the pull-request comment and in the job summary.
+- Detection requires **cryptographic context**: `Falcon-512`, `falcon_1024`, `FALCON512`,
+  `Falcon-padded-512`, `FN-DSA`, `fn_dsa`, `FIPS 206`, `pqcrypto-falcon`,
+  `org.bouncycastle.pqc.crypto.falcon`. A bare `falcon` never matches, because
+  [Falcon](https://falconframework.org/) is also a widely used Python web framework:
+  `import falcon`, `falcon.App()` and `falcon==3.1` in `requirements.txt` are not flagged, and the
+  test suite proves it.
+- Before v1.3.0, `FN-DSA` was matched by the DSA rule and reported as **legacy DSA**. That false
+  positive is fixed.
 
 ## The ratchet: the gate you can actually switch on
 
@@ -221,6 +258,7 @@ jobs:
 | `increased` | Families that went up against the baseline. `0` with no baseline. |
 | `decreased` | Families that went down. |
 | `truncated` | `true` when the scan could not read everything, so a clean result must not be read as clean. |
+| `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
 
 ### It never counts itself
 
