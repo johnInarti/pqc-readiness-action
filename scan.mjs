@@ -55,7 +55,7 @@ const WRITE_BASELINE = input('PQC_WRITE_BASELINE', 'write-baseline', 'false') ==
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.2.0';
+const TOOL_VERSION = '1.3.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -215,10 +215,12 @@ const VULNERABLE = [
   // La lista de lookbehind DEBE conservar las variantes con guión bajo: bajo una frontera por
   // letra, el `_` ya no bloquea, así que ML_DSA y SLH_DSA pasarían a ser falsos positivos. Reportar
   // ML-DSA como vulnerable es el error que haría que un criptógrafo tirara esto a la basura.
+  // FN-DSA (Falcon, FIPS 206 en borrador) tambien: hasta 1.3.0 `FN-DSA` casaba aqui y se informaba
+  // como DSA heredado, que es justo el error de decir «vulnerable» de un esquema post-cuantico.
   { id: 'dsa', name: 'DSA', primitive: 'signature', nistQuantum: 0, urgency: 'deadline',
     whyNow: 'Signatures made today cannot be forged retroactively, and DSA was already discouraged before quantum computers entered the argument.',
     fns: ['sign', 'verify', 'keygen'], oid: '1.2.840.10040.4.1',
-    re: /(?<![A-Za-z])(?<!ML-)(?<!ML_)(?<!SLH-)(?<!SLH_)(?:DSA|dsaEncryption|DSA-?(?:1024|2048|3072)|SHA(?:1|224|256)withDSA|PKey::DSA)(?![A-Za-z])/i,
+    re: /(?<![A-Za-z])(?<!ML-)(?<!ML_)(?<!SLH-)(?<!SLH_)(?<!FN-)(?<!FN_)(?:DSA|dsaEncryption|DSA-?(?:1024|2048|3072)|SHA(?:1|224|256)withDSA|PKey::DSA)(?![A-Za-z])/i,
     why: 'Legacy signature, already discouraged pre-quantum. Replace with ML-DSA (FIPS 204).' },
 
   // Material de clave y certificados cometidos al repositorio. La etiqueta da el algoritmo para
@@ -264,6 +266,42 @@ const RESISTANT = [
     re: /(?<![A-Za-z])(?:SHA-?(?:256|384|512))(?![A-Za-z0-9])/i },
   { id: 'sha3', name: 'SHA-3', primitive: 'hash', fns: ['digest'], oid: '2.16.840.1.101.3.4.2.8',
     re: /(?<![A-Za-z])(?:SHA3-?(?:224|256|384|512)|sha3_(?:256|512)|keccak)(?![A-Za-z])/i },
+];
+
+/**
+ * Tercer estado: `en-revision` (en las salidas, «under review»). NO es «vulnerable» y NO es «roto».
+ *
+ * Es un AVISO y nada mas: no suma a `findings`, no mueve la insignia, no entra en la linea base ni
+ * en ninguna puerta. Existe porque decir «ya es resistente» sin matiz seria afirmar algo que hoy
+ * nadie con autoridad ha afirmado. Los hechos, todos de fuente primaria (FUENTES-FN-DSA-2026-12.md):
+ *   - Falcon/FN-DSA usa reticulos NTRU, un modulo de rango 2 sobre Z[x]/(x^n+1), y sube de nivel
+ *     subiendo el grado n (512 -> 1024), no el rango (especificacion Falcon v1.2, §2.3.1 y Tabla 3.3).
+ *   - El articulo de Anthropic (nov-2026) es asintotico en n para rango pequeno, se declara
+ *     «galactico», y dice textualmente «The keys of Falcon are not treated» (§9.6, p. 50).
+ *   - FIPS 206 sigue en borrador y NIST no ha respondido publicamente la pregunta en pqc-forum.
+ *
+ * Deteccion con CONTEXTO CRIPTOGRAFICO obligatorio. `falcon` a secas es tambien un framework web de
+ * Python muy usado (`import falcon`, `falcon.App()`, `falcon==3.1` en requirements.txt): marcarlo
+ * seria un falso positivo masivo. Solo casan formas que nombran el esquema de firma: un tamano de
+ * parametro (Falcon-512, falcon_1024, FALCON512, Falcon-padded-512), el nombre del estandar
+ * (FN-DSA, fips206) o el modulo de una biblioteca post-cuantica (pqcrypto-falcon, el paquete
+ * `pqc.crypto.falcon` de Bouncy Castle).
+ */
+const ADVISORY_FN_DSA = {
+  en: 'Under review: scales security by the ring degree with the module rank fixed at 2; the November 2026 Anthropic result did not treat Falcon keys; NIST has not ruled on it (FIPS 206 is still a draft). An advisory to track, not a finding and not a deprecation.',
+  es: 'Escala la seguridad por el grado del anillo con rango fijo 2; el resultado de nov-2026 (Anthropic) no trató claves Falcon; NIST no se ha pronunciado (FIPS 206 en desarrollo).',
+  links: [
+    'https://github.com/anthropics/formal-math/blob/main/lattices/papers/01-quasi-polynomial-quantum-algorithms.pdf',
+    'https://cirg.org/statements/1/',
+    'https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/lqP1B620Eus',
+  ],
+};
+const UNDER_REVIEW = [
+  // nistQuantum y classical se emiten por la misma razon que en RESISTANT (un entero ausente se lee
+  // como 0 tras un viaje por protobuf). Se declara el MINIMO de la familia: Falcon-512, nivel I.
+  { id: 'fn-dsa', name: 'FN-DSA / Falcon (FIPS 206 draft)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 1, classical: 128, status: 'en-revision', advisory: ADVISORY_FN_DSA,
+    re: /(?<![A-Za-z])(?:Falcon[-_ ]?(?:padded[-_]?)?(?:512|1024)(?![0-9])|FN[-_]?DSA(?![A-Za-z])|fips[-_ ]?206(?![0-9])|pqcrypto[-_.]falcon|pqc\.crypto\.falcon)/i },
 ];
 
 /** Nombres de manifiesto, como EXPRESIÓN. El conjunto anterior guardaba la cadena literal
@@ -398,6 +436,7 @@ let totalBytes = 0;
 const files = walk(ROOT);
 const found = new Map();      // id -> {def,name,why,hits:[],code,comment,test,negated,lines}
 const resistant = new Map();  // id -> {def,name,count}
+const review = new Map();     // id -> {def,name,hits:[],code,comment,doc,test,negated,codeLines,truncated}
 
 for (const f of files) {
   if (Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
@@ -480,6 +519,24 @@ for (const f of files) {
       if (!ms.length) continue;
       if (!resistant.has(r.id)) resistant.set(r.id, { def: r, name: r.name, count: 0 });
       resistant.get(r.id).count += ms.length;
+    }
+    // Mismo desglose de evidencia que los vulnerables: un aviso que se disparara por una mencion en
+    // la documentacion seria ruido, y las ubicaciones solo se guardan cuando el uso es codigo real.
+    for (const r of UNDER_REVIEW) {
+      const ms = [...line.matchAll(asGlobal(r.re))];
+      if (!ms.length) continue;
+      if (!review.has(r.id)) {
+        review.set(r.id, { def: r, name: r.name, hits: [], codeLines: 0,
+          code: 0, comment: 0, doc: 0, test: 0, negated: 0, truncated: false });
+      }
+      const e = review.get(r.id);
+      let codeHere = 0;
+      for (const m of ms) { const k = kindAt(m.index); e[k]++; if (k === 'code') codeHere++; }
+      if (codeHere) {
+        e.codeLines++;
+        if (e.hits.length < MAX_LOCATIONS) e.hits.push({ file: rel, line: i + 1 });
+        else e.truncated = true;
+      }
     }
   }
 }
@@ -579,6 +636,7 @@ const cbom = {
       evidence: { occurrences: e.hits.map((h) => ({ location: h.file, line: h.line })) },
       properties: [
         { name: 'fractalai:quantum_vulnerable', value: 'true' },
+        { name: 'fractalai:status', value: 'vulnerable' },
         // La urgencia va en el documento para que nadie la tenga que INFERIR. El comentario del
         // pull request la deducia del `primitive`, y eso daba mal RSA: su primitive es `pke` pero
         // su urgencia es `harvest`, porque un barrido estatico no puede saber si una referencia a
@@ -605,7 +663,33 @@ const cbom = {
       cryptoProperties: assetBase(e.def),
       properties: [
         { name: 'fractalai:quantum_vulnerable', value: 'false' },
+        { name: 'fractalai:status', value: 'resistant' },
         { name: 'fractalai:occurrences', value: String(e.count) },
+      ],
+    })),
+    // Tercer estado. `quantum_vulnerable` sigue en 'false' porque NO se afirma que sea vulnerable;
+    // lo que lo distingue es `fractalai:status` y el aviso, que viajan dentro del documento para
+    // que ningun consumidor tenga que inferirlos. No suma a `occurrences_total` ni a nada mas.
+    ...[...review.entries()].map(([id, e]) => ({
+      type: 'cryptographic-asset',
+      'bom-ref': `crypto/under-review/${id}`,
+      name: e.name,
+      cryptoProperties: assetBase(e.def),
+      evidence: { occurrences: e.hits.map((h) => ({ location: h.file, line: h.line })) },
+      properties: [
+        { name: 'fractalai:quantum_vulnerable', value: 'false' },
+        { name: 'fractalai:status', value: e.def.status },
+        { name: 'fractalai:status_label', value: 'under review' },
+        { name: 'fractalai:advisory', value: e.def.advisory.en },
+        { name: 'fractalai:advisory_es', value: e.def.advisory.es },
+        { name: 'fractalai:advisory_sources', value: e.def.advisory.links.join(' ') },
+        { name: 'fractalai:counts_toward_findings', value: 'false' },
+        { name: 'fractalai:occurrences', value: String(e.code) },
+        { name: 'fractalai:matching_lines', value: String(e.codeLines) },
+        ...(asideOf(e) ? [{ name: 'fractalai:mentions_not_counted',
+          value: `${e.comment} in comments, ${e.doc} in documentation, ${e.test} in test material, ${e.negated} in lines that forbid or remove the algorithm.` }] : []),
+        ...(e.truncated ? [{ name: 'fractalai:locations_truncated',
+          value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count above is the real total.` }] : []),
       ],
     })),
   ],
@@ -664,7 +748,43 @@ function buildSarif() {
     };
   });
 
+  // Avisos: nivel `note`, sin `security-severity` y con su propia regla, para que nadie los
+  // confunda con un hallazgo. Solo usos en codigo, igual que los vulnerables.
+  const advised = [...review.values()].filter((e) => e.code > 0);
+  for (const e of advised) {
+    rules.push({
+      id: `pqc/${e.def.id}-under-review`,
+      name: `UnderReview${e.def.id.replace(/[^a-z0-9]/gi, '')}`,
+      shortDescription: { text: `${e.name} is under review (advisory, not a finding)` },
+      fullDescription: { text: e.def.advisory.en },
+      help: {
+        text: `${e.def.advisory.en}\n\nSources: ${e.def.advisory.links.join(' ')}\n\nThis advisory does not change the finding count, the badge, the baseline or any gate.`,
+        markdown: [
+          `**${e.name}: under review**`, '',
+          e.def.advisory.en, '',
+          ...e.def.advisory.links.map((l) => `- ${l}`), '',
+          '_Advisory only: it does not change the finding count, the badge, the baseline or any gate._',
+        ].join('\n'),
+      },
+      defaultConfiguration: { level: 'note' },
+      properties: { tags: ['cryptography', 'post-quantum', `status/${e.def.status}`], precision: 'medium' },
+    });
+  }
+
   const results = [];
+  for (const e of advised) {
+    for (const h of e.hits) {
+      results.push({
+        ruleId: `pqc/${e.def.id}-under-review`,
+        level: 'note',
+        message: { text: `${e.name}: ${e.def.advisory.en}` },
+        locations: [{ physicalLocation: { artifactLocation: { uri: h.file, uriBaseId: 'SRCROOT' }, region: { startLine: h.line } } }],
+        partialFingerprints: {
+          pqcFamilyFile: crypto.createHash('sha256').update(`${e.def.id}-under-review ${h.file}`).digest('hex').slice(0, 32),
+        },
+      });
+    }
+  }
   for (const e of used) {
     const u = SARIF_LEVEL[e.def.urgency] || SARIF_LEVEL.inventory;
     for (const h of e.hits) {
@@ -805,6 +925,21 @@ function buildReport() {
     L.push('## Already quantum-resistant here', '');
     for (const [, r] of resistant) L.push(`- **${r.name}** — ${r.count} occurrence(s)`);
     L.push('', 'Reported so the inventory is not one-sided: a migration plan that ignores what is already done wastes effort re-doing it.', '');
+  }
+
+  const advisedR = [...review.values()].filter((e) => e.code > 0);
+  if (advisedR.length) {
+    L.push('## Under review (advisory, not counted)', '');
+    L.push('Post-quantum schemes whose status is still open. They are **not** reported as vulnerable, and they change no count, badge, baseline or gate above. They are listed so the decision to rely on them is taken knowingly.', '');
+    for (const e of advisedR) {
+      L.push(`### ${e.name}`, '', e.def.advisory.en, '');
+      L.push('Sources:', '');
+      for (const l of e.def.advisory.links) L.push(`- ${l}`);
+      L.push('', 'Locations:', '');
+      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      if (e.code > e.hits.length) L.push(`- … ${e.code - e.hits.length} more occurrence(s) not listed individually`);
+      L.push('');
+    }
   }
 
   if (totalAside) {
@@ -1040,6 +1175,13 @@ if (resistant.size) {
   console.log(grn(`  Already quantum-resistant: ${[...resistant.values()].map((r) => r.name).join(', ')}`));
   console.log('');
 }
+for (const [, e] of review) {
+  if (e.code === 0) continue;
+  console.log(dim(`  Under review (advisory, changes no count): ${e.name} — ${e.code} occurrence(s) in code`));
+  console.log(dim(`      ${e.def.advisory.en}`));
+  for (const h of e.hits.slice(0, 3)) console.log(dim(`      ${clean(h.file)}:${h.line}`));
+  console.log('');
+}
 // El trinquete, si hay linea base. Se imprime ANTES del cierre porque es lo unico que un equipo en
 // mitad de una migracion lee de verdad: no le interesa el total, le interesa si hoy empeoro.
 if (baselineReport) {
@@ -1166,6 +1308,8 @@ if (gh) {
     `increased=${increased}`,
     `decreased=${decreased}`,
     `truncated=${truncationNotes.length ? 'true' : 'false'}`,
+    // Cuantas familias en revision aparecen en codigo. Separado de `findings` a proposito.
+    `advisories=${[...review.values()].filter((e) => e.code > 0).length}`,
   ];
   if (SARIF_OUT) { const d2 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex'); lines.push(`sarif<<${d2}`, SARIF_RAW, d2); }
   fs.appendFileSync(gh, lines.join('\n') + '\n');
@@ -1182,6 +1326,7 @@ if (sum) {
            ...baselineReport.worse.map((w) => `| ${w.name} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`),
            ...baselineReport.better.map((b) => `| ${b.name} | ${b.from} | ${b.to} | −${b.from - b.to} |`)]
         : ['No change in any algorithm family.'])] : []),
+    ...[...review.values()].filter((e) => e.code > 0).flatMap((e) => ['', `**Under review (advisory, not counted):** ${e.name}, ${e.code} occurrence(s). ${e.def.advisory.en}`]),
     ...(totalAside ? ['', `${totalAside} further mentions in comments, documentation, test material or in lines that forbid the algorithm. Listed in the CBOM, not counted here.`] : []),
     ...(coverageNotes.length ? ['', `Coverage limits: ${coverageNotes.join('; ')}`] : []),
     '',
