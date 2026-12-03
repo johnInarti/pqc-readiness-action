@@ -929,7 +929,9 @@ check('sabotage: the scanner refuses to run with an uncited or unknown profile',
   assert(r2.code === 2 && /unknown profile/.test(r2.out), `an unknown profile was accepted (exit ${r2.code})`);
 });
 
+// CRLF is folded too: a Windows checkout with autocrlf rewrites the golden files, not the scanner.
 const goldenNorm = (s) => s
+  .replace(/\r\n/g, '\n')
   .replace(/"serialNumber": "urn:uuid:[0-9a-f-]+"/g, '"serialNumber": "<uuid>"')
   .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
   .replace(/Generated \S+ by/g, 'Generated <time> by')
