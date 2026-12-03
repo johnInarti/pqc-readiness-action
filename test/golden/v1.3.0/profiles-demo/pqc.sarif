@@ -1,0 +1,126 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "PQC Readiness Scan",
+          "version": "1.3.0",
+          "informationUri": "https://github.com/johnInarti/pqc-readiness-action",
+          "rules": [
+            {
+              "id": "pqc/ecdsa",
+              "name": "QuantumVulnerableecdsa",
+              "shortDescription": {
+                "text": "ECDSA is quantum-vulnerable"
+              },
+              "fullDescription": {
+                "text": "Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205). Signatures made today cannot be forged retroactively. The risk arrives at the deadline, and earlier for artefacts whose validity must outlive it: firmware, trust roots, code signing."
+              },
+              "help": {
+                "text": "Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).\n\nWhy now: Signatures made today cannot be forged retroactively. The risk arrives at the deadline, and earlier for artefacts whose validity must outlive it: firmware, trust roots, code signing.\n\nThis is a static scan: it is evidence to start a migration from, not a proof of absence and not a compliance certification.",
+                "markdown": "**ECDSA**\n\nElliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).\n\n**Why now.** Signatures made today cannot be forged retroactively. The risk arrives at the deadline, and earlier for artefacts whose validity must outlive it: firmware, trust roots, code signing.\n\n_This is a static scan: evidence to start a migration from, not a proof of absence and not a compliance certification._"
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "security-severity": "4.0",
+                "tags": [
+                  "cryptography",
+                  "post-quantum",
+                  "urgency/deadline",
+                  "external/cwe/cwe-327"
+                ],
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "pqc/ecdh",
+              "name": "QuantumVulnerableecdh",
+              "shortDescription": {
+                "text": "ECDH is quantum-vulnerable"
+              },
+              "fullDescription": {
+                "text": "Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition. Harvest now, decrypt later. Traffic an adversary records today is decryptable once a quantum computer exists, so migrating in 2029 does not repair 2026 traffic."
+              },
+              "help": {
+                "text": "Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition.\n\nWhy now: Harvest now, decrypt later. Traffic an adversary records today is decryptable once a quantum computer exists, so migrating in 2029 does not repair 2026 traffic.\n\nThis is a static scan: it is evidence to start a migration from, not a proof of absence and not a compliance certification.",
+                "markdown": "**ECDH**\n\nKey agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition.\n\n**Why now.** Harvest now, decrypt later. Traffic an adversary records today is decryptable once a quantum computer exists, so migrating in 2029 does not repair 2026 traffic.\n\n_This is a static scan: evidence to start a migration from, not a proof of absence and not a compliance certification._"
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "security-severity": "7.0",
+                "tags": [
+                  "cryptography",
+                  "post-quantum",
+                  "urgency/harvest",
+                  "external/cwe/cwe-327"
+                ],
+                "precision": "medium"
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "toolExecutionNotifications": []
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "pqc/ecdsa",
+          "level": "warning",
+          "message": {
+            "text": "ECDSA: Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "legacy.js",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 2
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "pqcFamilyFile": "571563413646caafbe69ae611fefd563"
+          }
+        },
+        {
+          "ruleId": "pqc/ecdh",
+          "level": "warning",
+          "message": {
+            "text": "ECDH: Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "legacy.js",
+                  "uriBaseId": "SRCROOT"
+                },
+                "region": {
+                  "startLine": 2
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "pqcFamilyFile": "8e18cafb7ff0b02edf59516507eb5d56"
+          }
+        }
+      ],
+      "columnKind": "utf16CodeUnits"
+    }
+  ]
+}

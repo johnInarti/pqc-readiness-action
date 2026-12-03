@@ -859,6 +859,239 @@ check('a Falcon mention only in docs or comments is inventoried but not advised 
   assert(!sarif.runs[0].results.some((x) => x.ruleId === 'pqc/fn-dsa-under-review'), 'SARIF annotated a doc mention');
 });
 
+// ───────────────────────── National profiles (v1.4.0) ─────────────────────────
+// Every rule of a profile must carry a verbatim quote, a section and an https source. The suite
+// proves the shipped profiles meet that, that a profile without a quote is REFUSED (not skipped),
+// that the outcomes on a known repository are the expected ones, that the conflicts section says
+// where the guides diverge, and that without `profile` every output is byte-identical to v1.3.0.
+const ACTION = path.join(HERE, '..');
+const PROFILES = await import(new URL('../profiles.mjs', import.meta.url).href);
+const shipped = PROFILES.listProfiles();
+const loadP = (id) => JSON.parse(fs.readFileSync(path.join(ACTION, 'profiles', `${id}.json`), 'utf8'));
+const citesOf = (p) => [
+  ...Object.values(p.hybrid).filter((h) => h.cite).map((h) => h.cite),
+  ...Object.values(p.targets).map((t) => t.cite),
+  ...p.rules.map((r) => r.cite),
+];
+
+check('every shipped national profile loads and validates', () => {
+  for (const id of ['nist-ir-8547', 'cnsa2', 'bsi', 'anssi', 'asd-ism', 'ncsc', 'cccs']) assert(shipped.includes(id), `missing profile ${id}`);
+  for (const id of shipped) {
+    const errs = PROFILES.validateProfile(loadP(id));
+    assert(errs.length === 0, `${id}: ${errs.join('; ')}`);
+  }
+});
+
+check('every rule, target and hybrid posture of every profile carries a quote, a section and an https source', () => {
+  let n = 0;
+  for (const id of shipped) {
+    const p = loadP(id);
+    for (const c of citesOf(p)) {
+      n++;
+      assert(typeof c.quote === 'string' && c.quote.trim().length >= 15, `${id}: a cite has no real quote`);
+      assert(typeof c.section === 'string' && c.section.trim(), `${id}: a cite has no section`);
+      const s = p.sources.find((x) => x.id === c.source);
+      assert(s && /^https:\/\//.test(s.url), `${id}: a cite has no https source`);
+      assert(/^\d{4}-\d{2}-\d{2}$/.test(s.read_on), `${id}: source ${s.id} has no read_on date`);
+    }
+    for (const r of p.rules) assert(!/(complian|certif|conform)/i.test(r.summary), `${id}/${r.id}: our own summary claims compliance or certification`);
+  }
+  assert(n >= 100, `expected 100+ citations across profiles, found ${n}`);
+});
+
+check('sabotage: a profile whose rule has no quote, no section or no source is refused', () => {
+  const base = loadP('cnsa2');
+  const mutate = (f) => { const p = JSON.parse(JSON.stringify(base)); f(p); return PROFILES.validateProfile(p); };
+  assert(mutate((p) => { delete p.rules[0].cite.quote; }).some((e) => /no verbatim quote/.test(e)), 'missing quote accepted');
+  assert(mutate((p) => { p.rules[0].cite.quote = '   '; }).some((e) => /no verbatim quote/.test(e)), 'blank quote accepted');
+  assert(mutate((p) => { delete p.rules[0].cite.section; }).some((e) => /section/.test(e)), 'missing section accepted');
+  assert(mutate((p) => { p.rules[0].cite.source = 'nowhere'; }).some((e) => /unknown source/.test(e)), 'unknown source accepted');
+  assert(mutate((p) => { p.sources[0].url = 'http://example.com/x'; }).some((e) => /https/.test(e)), 'plain-http source accepted');
+  assert(mutate((p) => { delete p.hybrid.kex.cite; }).some((e) => /hybrid\.kex/.test(e)), 'uncited hybrid posture accepted');
+  assert(mutate((p) => { p.rules[0].subjects.push('rsa'); }).some((e) => /already ruled/.test(e)), 'a subject ruled twice was accepted');
+  assert(mutate((p) => { p.rules[0].outcome = 'compliant'; }).some((e) => /outcome/.test(e)), 'an outcome outside the three was accepted');
+  assert(mutate((p) => { p.rules[0].cite.quote = 'One. Two. Three. Four.'; }).some((e) => /two sentences/.test(e)), 'an over-long quote was accepted');
+});
+
+check('sabotage: the scanner refuses to run with an uncited or unknown profile', () => {
+  // A copy of the action with one quote deleted from one profile on disk.
+  const copy = path.join(WORK, 'action-copy');
+  fs.mkdirSync(path.join(copy, 'profiles'), { recursive: true });
+  for (const f of ['scan.mjs', 'profiles.mjs']) fs.copyFileSync(path.join(ACTION, f), path.join(copy, f));
+  for (const id of shipped) fs.copyFileSync(path.join(ACTION, 'profiles', `${id}.json`), path.join(copy, 'profiles', `${id}.json`));
+  const p = loadP('bsi'); delete p.rules[1].cite.quote;
+  fs.writeFileSync(path.join(copy, 'profiles', 'bsi.json'), JSON.stringify(p));
+  const d = fixture('sab', { 'a.ts': 'const k = ml_kem768.keygen();\n' });
+  const r1 = spawnSync(process.execPath, [path.join(copy, 'scan.mjs'), `--path=${d}`, '--output=sab.json', '--profile=bsi'], { cwd: WORK, encoding: 'utf8' });
+  assert(r1.status === 2 && /no verbatim quote/.test(r1.stderr), `an uncited profile was used (exit ${r1.status}) ${r1.stderr}`);
+  assert(!fs.existsSync(path.join(WORK, 'sab.json')), 'a CBOM was written with an uncited profile');
+  const r2 = run([`--path=${d}`, '--output=sab2.json', '--profile=atlantis']);
+  assert(r2.code === 2 && /unknown profile/.test(r2.out), `an unknown profile was accepted (exit ${r2.code})`);
+});
+
+const goldenNorm = (s) => s
+  .replace(/"serialNumber": "urn:uuid:[0-9a-f-]+"/g, '"serialNumber": "<uuid>"')
+  .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
+  .replace(/Generated \S+ by/g, 'Generated <time> by')
+  .replace(/PQC_EOF_[0-9a-f]{32}/g, 'PQC_EOF_<rand>')
+  .replace(/1\.[34]\.0/g, '<version>');
+
+check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c)', () => {
+  const GOLD = path.join(HERE, 'golden', 'v1.3.0');
+  for (const c of ['vulnerable', 'resistant', 'profiles-demo']) {
+    const work = path.join(WORK, `gold-${c}`);
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.cpSync(path.join(HERE, 'fixtures', c), path.join(work, 'src'), { recursive: true });
+    const go = path.join(work, 'gh-output.txt');
+    const sum = path.join(work, 'summary.md');
+    const r = spawnSync(process.execPath, [SCAN, '--path=src', '--output=cbom.json', '--sarif=pqc.sarif', '--report=report.md',
+      '--badge=badge.json', '--baseline=baseline.json', '--write-baseline=true'], {
+      cwd: work, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: go, GITHUB_STEP_SUMMARY: sum, GITHUB_ACTIONS: '', GITHUB_WORKSPACE: '', PQC_PROFILE: '' },
+    });
+    assert(r.status === 0, `${c}: exit ${r.status}`);
+    fs.writeFileSync(path.join(work, 'stdout.txt'), r.stdout);
+    for (const f of ['stdout.txt', 'cbom.json', 'pqc.sarif', 'report.md', 'badge.json', 'baseline.json', 'gh-output.txt', 'summary.md']) {
+      const want = goldenNorm(fs.readFileSync(path.join(GOLD, c, f), 'utf8'));
+      const got = goldenNorm(fs.readFileSync(path.join(work, f), 'utf8'));
+      if (want !== got) {
+        let i = 0; while (i < want.length && want[i] === got[i]) i++;
+        throw new Error(`${c}/${f} differs from v1.3.0 at byte ${i}: …${JSON.stringify(got.slice(Math.max(0, i - 40), i + 40))}`);
+      }
+    }
+  }
+});
+
+check('the pull-request comment without profiles is identical to v1.3.0', () => {
+  const GOLD = path.join(HERE, 'golden', 'v1.3.0', 'profiles-demo');
+  const env = { GH_TOKEN: 'x', REPO: 'o/r', PR: '1', FINDINGS: '2', PQC_COMMENT_DRY_RUN: '1' };
+  const a = spawnSync(process.execPath, [path.join(ACTION, 'pr-comment.mjs')], { encoding: 'utf8', env: { ...process.env, ...env, CBOM: path.join(GOLD, 'cbom.json') } });
+  const b = spawnSync(process.execPath, [path.join(ACTION, 'pr-comment.mjs')], { encoding: 'utf8', env: { ...process.env, ...env, CBOM: path.join(WORK, 'gold-profiles-demo', 'cbom.json') } });
+  assert(a.status === 0 && b.status === 0, 'dry run failed');
+  assert(a.stdout === b.stdout && a.stdout.includes('Post-quantum readiness'), 'the comment changed without profiles');
+  assert(!/National profiles/.test(b.stdout), 'a profile section appeared without `profile`');
+});
+
+/** Run the demo fixture with profiles and return the per-profile outcome map from the CBOM. */
+function profileRun(name, profiles, extra = [], env = {}) {
+  const r = run(['--path=' + path.join(HERE, 'fixtures', 'profiles-demo'), `--output=${name}.json`, `--profile=${profiles}`, ...extra], env);
+  assert(r.code === 0, `exit ${r.code}: ${r.out.slice(0, 300)}`);
+  const doc = cbom(`${name}.json`);
+  const out = {};
+  for (const p of doc.metadata.properties.filter((x) => x.name.startsWith('fractalai:profile:'))) {
+    const v = JSON.parse(p.value);
+    out[p.name.slice('fractalai:profile:'.length)] = Object.fromEntries(v.rows.map((x) => [x.subject, x.outcome]));
+  }
+  return { r, doc, out };
+}
+
+check('a known repository produces the expected outcome under each profile', () => {
+  const { out } = profileRun('prof-all', 'all');
+  const want = {
+    'nist-ir-8547': { 'ml-kem-768': 'matches', 'ml-kem-1024': 'matches', 'hybrid-kex-768': 'matches', 'ml-dsa-65': 'matches', lms: 'decision', ecdh: 'does-not-match', 'aes-256': 'matches' },
+    cnsa2: { 'ml-kem-768': 'does-not-match', 'ml-kem-1024': 'matches', 'hybrid-kex-768': 'does-not-match', 'hybrid-kex-1024': 'decision', 'ml-dsa-65': 'does-not-match', 'ml-dsa-87': 'matches', ecdh: 'does-not-match', 'aes-256': 'matches' },
+    bsi: { 'ml-kem-768': 'decision', 'ml-kem-1024': 'decision', 'hybrid-kex-768': 'matches', 'hybrid-kex-1024': 'matches', 'ml-dsa-65': 'decision', ecdh: 'does-not-match' },
+    anssi: { 'ml-kem-768': 'decision', 'hybrid-kex-768': 'matches', 'ml-dsa-87': 'decision', ecdh: 'does-not-match' },
+    'asd-ism': { 'ml-kem-768': 'does-not-match', 'ml-kem-1024': 'matches', 'hybrid-kex-768': 'does-not-match', 'hybrid-kex-1024': 'decision', 'ml-dsa-65': 'does-not-match', 'ml-dsa-87': 'matches', lms: 'does-not-match', 'sha-256': 'does-not-match' },
+    ncsc: { 'ml-kem-768': 'matches', 'hybrid-kex-768': 'matches', 'ml-dsa-65': 'matches', lms: 'decision', ecdh: 'does-not-match' },
+    cccs: { 'ml-kem-768': 'matches', 'ml-dsa-87': 'matches', 'hybrid-kex-768': 'decision', ecdh: 'does-not-match' },
+  };
+  for (const [id, subjects] of Object.entries(want)) {
+    assert(out[id], `profile ${id} missing from the CBOM`);
+    for (const [s, o] of Object.entries(subjects)) assert(out[id][s] === o, `${id} / ${s}: expected ${o}, got ${out[id][s]}`);
+  }
+});
+
+check('a hybrid group name is a hybrid, not also a pure ML-KEM; a module path is not a second use', () => {
+  const d = fixture('hyb', {
+    'a.go': 'var g = tls.X25519MLKEM768\n',
+    'b.ts': "import { ml_kem1024 } from '@noble/post-quantum/ml-kem';\n",
+    'c.c': 'int lms_count = 0; /* Learning Management System */\nconst char *LMS = "moodle";\nint x = XMSS_SHA2_10_256;\n',
+    'README.md': 'We plan ML-KEM-768 and SecP384r1MLKEM1024.\n',
+  });
+  run([`--path=${d}`, '--output=hyb.json', '--profile=nist-ir-8547']);
+  const rows = JSON.parse(cbom('hyb.json').metadata.properties.find((x) => x.name === 'fractalai:profile:nist-ir-8547').value).rows;
+  const has = (s) => rows.find((x) => x.subject === s);
+  assert(has('hybrid-kex-768')?.occurrences === 1, 'X25519MLKEM768 not detected as a hybrid');
+  assert(!has('ml-kem-768'), 'X25519MLKEM768 or a README mention was also counted as pure ML-KEM-768');
+  assert(has('ml-kem-1024')?.occurrences === 1, 'ml_kem1024 not detected');
+  assert(!has('ml-kem'), 'the module path @noble/post-quantum/ml-kem was counted as another ML-KEM use');
+  assert(!has('lms'), 'a bare LMS (Learning Management System) was detected as a signature scheme');
+  assert(has('xmss'), 'XMSS not detected');
+  assert(!has('hybrid-kex-1024'), 'a README mention was counted as code');
+});
+
+check('conflicts: the guides that diverge are shown, with quotes, and a common path or an honest none', () => {
+  const { r, doc } = profileRun('prof-conf', 'cnsa2,bsi,asd-ism', ['--report=prof-conf.md'], { GITHUB_OUTPUT: path.join(WORK, 'conf-out.txt') });
+  const conf = JSON.parse(doc.metadata.properties.find((x) => x.name === 'fractalai:profile_conflicts').value);
+  const kex = conf.hybrid.find((h) => h.use === 'kex');
+  assert(kex && kex.postures.bsi === 'recommended' && kex.postures['asd-ism'] === 'not-recommended', 'the hybrid divergence BSI/ASD is missing');
+  assert(kex.path_exists === false && /no single configuration follows both recommendations/.test(kex.path), `wrong path for recommended vs not recommended: ${kex.path}`);
+  const k768 = conf.subjects.find((c) => c.subject === 'ml-kem-768');
+  assert(k768 && k768.outcomes.cnsa2 === 'does-not-match' && k768.outcomes.bsi === 'decision', 'ML-KEM-768 conflict missing');
+  const md = fs.readFileSync(path.join(WORK, 'prof-conf.md'), 'utf8');
+  assert(/### Conflicts between profiles/.test(md), 'no conflicts section in the report');
+  assert(/not recommended; however, it is not prohibited/.test(md), 'the ASD quote is not in the conflicts section');
+  assert(/should be used in “hybrid” form/.test(md), 'the BSI quote is not in the conflicts section');
+  assert(/Key establishment: .*ML-KEM-1024/.test(md), 'the common target ML-KEM-1024 is not named');
+  assert(/profile-conflicts=\d+/.test(fs.readFileSync(path.join(WORK, 'conf-out.txt'), 'utf8')), 'profile-conflicts output missing');
+  assert(/Conflicts between profiles: [1-9]/.test(r.out), 'the log does not mention the conflicts');
+});
+
+check('conflicts: a required hybrid against a not-recommended one still names the configuration both permit', () => {
+  const { doc } = profileRun('prof-conf2', 'anssi,asd-ism');
+  const kex = JSON.parse(doc.metadata.properties.find((x) => x.name === 'fractalai:profile_conflicts').value).hybrid.find((h) => h.use === 'kex');
+  assert(kex.path_exists === true && /ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI/.test(kex.path) && /not recommended, by ASD/.test(kex.path), `wrong path: ${kex.path}`);
+});
+
+check('no conflict is invented where the guides agree', () => {
+  const { doc } = profileRun('prof-agree', 'nist-ir-8547,ncsc');
+  const conf = JSON.parse(doc.metadata.properties.find((x) => x.name === 'fractalai:profile_conflicts').value);
+  assert(conf.hybrid.length === 0, 'a hybrid conflict was reported between two "permitted" postures');
+  assert(!conf.subjects.some((c) => c.subject === 'ml-kem-768'), 'NIST and NCSC both accept ML-KEM-768 but a conflict was reported');
+});
+
+check('every profile outcome in the report carries its quote and an https link, under a disclaimer', () => {
+  profileRun('prof-rep', 'all', ['--report=prof-rep.md']);
+  const md = fs.readFileSync(path.join(WORK, 'prof-rep.md'), 'utf8');
+  const sect = md.slice(md.indexOf('## National profiles'), md.indexOf('### Conflicts between profiles'));
+  const rows = sect.split('\n').filter((l) => /\*\*(matches|does not match|requires decision)\*\*/.test(l));
+  assert(rows.length >= 50, `expected many judged rows, found ${rows.length}`);
+  for (const l of rows) assert(/"[^"]{15,}" — \[[^\]]+\]\(https:\/\/[^)]+\)/.test(l), `a judged row has no quote or link: ${l.slice(0, 160)}`);
+  assert(/not compliant, certified or approved/.test(md) && /Not legal advice/.test(md), 'the disclaimer is missing');
+});
+
+check('profiles add SARIF notes but never change a finding, its level or the counts', () => {
+  const d = path.join(HERE, 'fixtures', 'profiles-demo');
+  run([`--path=${d}`, '--output=ps0.json', '--sarif=ps0.sarif']);
+  run([`--path=${d}`, '--output=ps1.json', '--sarif=ps1.sarif', '--profile=all']);
+  const s0 = JSON.parse(fs.readFileSync(path.join(WORK, 'ps0.sarif'), 'utf8')).runs[0];
+  const s1 = JSON.parse(fs.readFileSync(path.join(WORK, 'ps1.sarif'), 'utf8')).runs[0];
+  assert(JSON.stringify(s0.results) === JSON.stringify(s1.results), 'profiles changed the SARIF results');
+  const notes = s1.invocations[0].toolExecutionNotifications.filter((n) => n.descriptor.id.startsWith('pqc/profile/'));
+  assert(notes.length > 20 && notes.every((n) => n.level === 'note'), 'profile notes missing or not at level note');
+  assert(notes.filter((n) => n.descriptor.id !== 'pqc/profile/conflict').every((n) => /https:\/\//.test(n.message.text)), 'a profile note has no source link');
+  const occ = (f) => cbom(f).metadata.properties.find((p) => p.name === 'fractalai:occurrences_total').value;
+  assert(occ('ps0.json') === occ('ps1.json'), 'profiles changed the finding count');
+});
+
+check('the pull-request comment shows the per-profile table and the conflicts', () => {
+  profileRun('prof-pr', 'cnsa2,bsi,asd-ism');
+  const r = spawnSync(process.execPath, [path.join(ACTION, 'pr-comment.mjs')], { encoding: 'utf8',
+    env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', FINDINGS: '2', PQC_COMMENT_DRY_RUN: '1', CBOM: path.join(WORK, 'prof-pr.json') } });
+  assert(r.status === 0, `exit ${r.status}`);
+  assert(/\| Guide \| Matches \| Does not match \| Requires decision \|/.test(r.stdout), 'no per-profile table');
+  assert(/\| BSI TR-02102-1 \(Germany\) \| \d+ \| \d+ \| \d+ \|/.test(r.stdout), 'BSI row missing');
+  assert(/Conflicts between profiles \(\d+\)/.test(r.stdout) && /Hybrid key establishment: .*bsi recommended/.test(r.stdout), 'conflicts missing from the comment');
+  assert(/not compliance, not certification/.test(r.stdout), 'the comment has no disclaimer');
+});
+
+check('a national-profile file in a scanned repository is data, not a call site', () => {
+  const d = fixture('profdoc', { 'vendor-copy/cnsa2.json': fs.readFileSync(path.join(ACTION, 'profiles', 'cnsa2.json'), 'utf8') });
+  const r = run([`--path=${d}`, '--output=profdoc.json']);
+  assert(vulnNames(cbom('profdoc.json')).length === 0, 'the quotes inside a profile were counted as RSA/ECDSA call sites');
+  assert(/national-profile data file\(s\) were excluded on purpose/.test(r.out), 'the exclusion was silent');
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');

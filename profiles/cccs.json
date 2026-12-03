@@ -1,0 +1,226 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "cccs",
+  "name": "CCCS ITSP.40.111 (Canada)",
+  "country": "CA",
+  "authority": "Canadian Centre for Cyber Security (CCCS)",
+  "scope": "Cryptographic algorithms for UNCLASSIFIED, PROTECTED A and PROTECTED B information of the Government of Canada; roadmap ITSM.40.001 sets 2031 (high priority) and 2035 (all systems).",
+  "disclaimer": "Coincidence with the quoted CCCS text, not a CCCS or CMVP validation.",
+  "sources": [
+    {
+      "id": "itsp",
+      "title": "Cryptographic algorithms for UNCLASSIFIED, PROTECTED A, and PROTECTED B information (ITSP.40.111)",
+      "version": "Version 5, effective May 29, 2026",
+      "url": "https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111",
+      "read_on": "2026-12-03"
+    },
+    {
+      "id": "roadmap",
+      "title": "Roadmap for the migration to post-quantum cryptography for the Government of Canada (ITSM.40.001)",
+      "version": "Effective June 23, 2025",
+      "url": "https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001",
+      "read_on": "2026-12-03"
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "not-stated"
+    },
+    "signature": {
+      "posture": "not-stated"
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "cite": {
+        "source": "itsp",
+        "section": "§5.4 Module-Lattice-Based Key-Encapsulation Mechanism",
+        "quote": "We recommend the Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM) as a general-purpose, post-quantum key establishment scheme, as specified in NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard, with the following parameters:"
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa",
+        "slh-dsa"
+      ],
+      "cite": {
+        "source": "itsp",
+        "section": "§6.5 Module-Lattice-Based Digital Signature Algorithm",
+        "quote": "We recommend the Module-Lattice-Based Digital Signature scheme Algorithm (ML-DSA) as a general-purpose, post-quantum digital signature scheme as specified in NIST FIPS 204: Module-Lattice-Based Digital Signature Standard with the following parameters:"
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "outcome": "matches",
+      "summary": "ML-KEM-512, -768 and -1024 are all listed.",
+      "cite": {
+        "source": "itsp",
+        "section": "§5.4 Module-Lattice-Based Key-Encapsulation Mechanism",
+        "quote": "We recommend the Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM) as a general-purpose, post-quantum key establishment scheme, as specified in NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard, with the following parameters:"
+      }
+    },
+    {
+      "id": "hybrid-kex",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768",
+        "hybrid-kex-1024"
+      ],
+      "outcome": "decision",
+      "summary": "ITSP.40.111 does not address hybrid constructions; its ML-KEM component is listed and the classical part is to be phased out only when used 'without a post-quantum key establishment scheme'. X25519 is not among the listed curves.",
+      "cite": {
+        "source": "itsp",
+        "section": "§5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone",
+        "quote": "The use of ECC CDH and ECC MQV without a post-quantum key establishment scheme should be phased out by the end of 2035."
+      }
+    },
+    {
+      "id": "ml-dsa",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa"
+      ],
+      "outcome": "matches",
+      "summary": "ML-DSA-44, -65 and -87 are all listed.",
+      "cite": {
+        "source": "itsp",
+        "section": "§6.5 Module-Lattice-Based Digital Signature Algorithm",
+        "quote": "We recommend the Module-Lattice-Based Digital Signature scheme Algorithm (ML-DSA) as a general-purpose, post-quantum digital signature scheme as specified in NIST FIPS 204: Module-Lattice-Based Digital Signature Standard with the following parameters:"
+      }
+    },
+    {
+      "id": "slh-dsa",
+      "use": "signature",
+      "subjects": [
+        "slh-dsa"
+      ],
+      "outcome": "matches",
+      "summary": "All twelve SLH-DSA parameter sets are listed.",
+      "cite": {
+        "source": "itsp",
+        "section": "§6.6 Stateless Hash-Based Digital Signature Algorithm",
+        "quote": "We recommend the Stateless Hash-Based Digital Signature Algorithm (SLH-DSA) as a post-quantum digital signature scheme as specified in NIST FIPS 205: Stateless Hash-Based Digital Signature Standard with the following parameters:"
+      }
+    },
+    {
+      "id": "stateful-hbs",
+      "use": "firmware-signature",
+      "subjects": [
+        "lms",
+        "xmss"
+      ],
+      "outcome": "decision",
+      "summary": "Recommended only when the signer need not sign rapidly and can protect and manage the private key state, which a static scan cannot verify.",
+      "cite": {
+        "source": "itsp",
+        "section": "§6.7 Stateful hash-based signature schemes",
+        "quote": "Stateful hash-based signatures should only be used when the signer is not required to rapidly produce signatures and is able to protect and manage private key state."
+      }
+    },
+    {
+      "id": "rsa",
+      "use": "classical",
+      "subjects": [
+        "rsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Recommended today; RSA without a post-quantum scheme is to be phased out by the end of 2035.",
+      "cite": {
+        "source": "itsp",
+        "section": "§5.1 Rivest-Shamir-Adleman",
+        "quote": "The use of RSA without a post-quantum key establishment scheme should be phased out by the end of 2035."
+      }
+    },
+    {
+      "id": "dh",
+      "use": "classical",
+      "subjects": [
+        "dh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Recommended today; to be phased out by the end of 2035 when not combined with a post-quantum scheme.",
+      "cite": {
+        "source": "itsp",
+        "section": "§5.2 Finite Field Cryptography Diffie-Hellman and Menezes-Qu-Vanstone",
+        "quote": "The use of FFC DH and FFC MQV without a post-quantum key establishment scheme should be phased out by the end of 2035."
+      }
+    },
+    {
+      "id": "ecdh",
+      "use": "classical",
+      "subjects": [
+        "ecdh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Recommended today; to be phased out by the end of 2035 when not combined with a post-quantum scheme.",
+      "cite": {
+        "source": "itsp",
+        "section": "§5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone",
+        "quote": "The use of ECC CDH and ECC MQV without a post-quantum key establishment scheme should be phased out by the end of 2035."
+      }
+    },
+    {
+      "id": "ecdsa",
+      "use": "classical",
+      "subjects": [
+        "ecdsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Recommended today; to be phased out by the end of 2035 when not combined with a post-quantum signature.",
+      "cite": {
+        "source": "itsp",
+        "section": "§6.3 Elliptic Curve Digital Signature Algorithm",
+        "quote": "The use of ECDSA without a post-quantum digital signature scheme should be phased out by the end of 2035."
+      }
+    },
+    {
+      "id": "eddsa",
+      "use": "classical",
+      "subjects": [
+        "eddsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Recommended today; to be phased out by the end of 2035 when not combined with a post-quantum signature.",
+      "cite": {
+        "source": "itsp",
+        "section": "§6.4 Edwards-Curve Digital Signature Algorithm",
+        "quote": "The use of EdDSA without a post-quantum digital signature scheme should be phased out by the end of 2035."
+      }
+    },
+    {
+      "id": "dsa",
+      "use": "classical",
+      "subjects": [
+        "dsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "To be phased out by the end of 2030.",
+      "cite": {
+        "source": "itsp",
+        "section": "§6.2 Digital Signature Algorithm",
+        "quote": "The use of Digital Signature Algorithm (DSA) should be phased out by the end of 2030."
+      }
+    }
+  ]
+}

@@ -13,8 +13,9 @@ One line in your workflow. Free. Runs entirely in your runner — nothing is upl
 That's it.
 
 For a tool whose whole pitch is that nothing leaves your runner, pin the commit rather than the
-tag — a tag can be moved, a SHA cannot. This action has no dependencies at all: three Node
-built-ins and one file, so the SHA is the entire trust boundary.
+tag — a tag can be moved, a SHA cannot. This action has no dependencies at all: only Node
+built-ins and its own files (the national-profile module and its JSON data are loaded only when you
+set `profile`), so the SHA is the entire trust boundary.
 
 ```yaml
 - uses: johnInarti/pqc-readiness-action@<full-40-char-sha>  # v1.0.0
@@ -119,6 +120,83 @@ What the advisory does and does not touch:
   test suite proves it.
 - Before v1.3.0, `FN-DSA` was matched by the DSA rule and reported as **legacy DSA**. That false
   positive is fixed.
+
+## National profiles: one scan, every national guide
+
+*New in v1.4.0, opt-in.* A multinational asks one question that no single guide answers: **for this
+repository, what lines up with each country's post-quantum migration guidance, and where do those
+guides disagree?** Set `profile` and the scan answers it, guide by guide. **Every rule is tied to a
+verbatim quote from the official document**, with the URL, the version and the section.
+
+```yaml
+- uses: johnInarti/pqc-readiness-action@v1
+  with:
+    profile: cnsa2,bsi,anssi,asd-ism,ncsc   # or: all
+    report: PQC-REPORT.md
+```
+
+```sh
+node scan.mjs --path=. --profile=all --report=PQC-REPORT.md
+```
+
+| `profile` | Guide | Source read (3 Dec 2026) | Hybrid key exchange | Long-term targets it states |
+|---|---|---|---|---|
+| `nist-ir-8547` | NIST IR 8547 (US) | [IR 8547 final, Oct 2026](https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf) | permitted | ML-KEM (768 default), ML-DSA, SLH-DSA; classical deprecated after 2030, disallowed after 2035 |
+| `cnsa2` | NSA CNSA 2.0 (US national security systems) | [CNSA 2.0 FAQ v2.2, Oct 2026](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF), [Immediate Actions, Dec 2026](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF) | permitted | ML-KEM-1024, ML-DSA-87, LMS/XMSS for firmware, AES-256, SHA-384/512; mandated by 31 Dec 2031 |
+| `bsi` | BSI TR-02102-1 (Germany) | [TR-02102-1 2026-01](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile), joint guideline Sep 2026, McEliece note Sep 2026 | recommended | ML-KEM-768/1024, FrodoKEM-976/1344, ML-DSA-65/87, SLH-DSA 192/256; classical key agreement alone until end of 2031 |
+| `anssi` | ANSSI (France) | [ANSSI-PG-083 v3.00, Mar 2026](https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf), 2023 follow-up | **required** (hash-based signatures exempt) | ML-KEM, FrodoKEM, ML-DSA hybridized; SLH-DSA alone |
+| `asd-ism` | ASD ISM (Australia) | [ISM December 2026](https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf), Planning for PQC | **not recommended** (not prohibited) | ML-KEM-1024, ML-DSA-87, SHA-384/512, AES-256 by 2030; classical asymmetric ceased by end of 2030 |
+| `ncsc` | NCSC (UK) | [Next steps in preparing for PQC v2.0](https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography), [Timelines](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines) | permitted (interim) | ML-KEM-768 and ML-DSA-65 for most uses; 2028 / 2031 / 2035 |
+| `cccs` | CCCS ITSP.40.111 (Canada) | [ITSP.40.111 v5, May 2026](https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111) | not stated | ML-KEM-512/768/1024, ML-DSA-44/65/87, SLH-DSA; classical without PQC phased out by end of 2035 |
+
+Each detected algorithm gets one of three outcomes per profile:
+
+- **matches**: coincides with what the guide lists for that use (quote and section given).
+- **does not match**: the guide does not list it for that use, or sets an end date for it (quoted).
+- **requires decision**: it depends on something a static scan cannot see. That can be whether ML-KEM
+  is combined with a classical exchange, the use case (firmware signing), or a parameter set that is
+  not visible in the code.
+
+The per-profile tables go into the report, the job summary and the pull-request comment. The CBOM
+carries one `fractalai:profile:<id>` property per profile, with every row's quote and URL, plus
+`fractalai:profiles` on each classical component. SARIF gets `note`-level notifications.
+**Profiles never change a finding, a count, the badge, the baseline or a gate.**
+
+### Conflicts between profiles
+
+This is the part no single guide can give you. When two or more profiles are selected, the report
+lists every detected algorithm that the guides judge differently, with each guide's quote side by
+side. It then states the configuration that satisfies all of them, or says plainly that none does.
+What the guides read on 3 December 2026 actually say:
+
+| Topic | Where the guides diverge |
+|---|---|
+| Hybrid key exchange | ANSSI **requires** it (pure ML-KEM *"ne respecte pas la règle RègleSécuAsym"*); BSI **recommends** it; NIST, NSA and NCSC **permit** it; ASD **does not recommend it, but does not prohibit it**; CCCS does not address it. |
+| ML-KEM-768 / ML-DSA-65 | NIST, NCSC and CCCS accept them; ASD accepts them only until 2030; CNSA 2.0 does not (1024 / 87 only); BSI and ANSSI accept them only in hybrid form. |
+| SLH-DSA | NIST, BSI (192/256-bit sets), ANSSI (even alone, after 2030) and CCCS list it; CNSA 2.0 excludes it from NSS; ASD does not list it. |
+
+The common ground is narrow, and the tool reports it exactly as it is:
+
+- **ML-KEM-1024 and ML-DSA-87** are the only algorithms that every guide stating a target accepts.
+- **ANSSI + ASD:** a hybrid with ML-KEM-1024 *meets ANSSI's requirement and is permitted, though not
+  recommended, by ASD*.
+- **BSI + ASD:** *no single configuration follows both recommendations*. Either choice is permitted
+  by both, so it is a decision to record, per jurisdiction if needed. That is what crypto-agility
+  is for.
+
+### What this is not
+
+"Matches" means *coincides with the quoted text*. It never means compliant, certified, validated or
+approved. Whether a guide applies at all depends on your system boundary, the classification of
+your data and your jurisdiction, and none of that is in your source code. **This is not legal
+advice.**
+
+Every quote, with its section, page and the date it was read, is in
+[`FUENTES-PERFILES-2026-12.md`](FUENTES-PERFILES-2026-12.md). The same file records what could
+**not** be verified and was therefore left out. Saudi Arabia (NCA) has no profile because its only
+published standard, NCS-1:2020, defers post-quantum cryptography to a future version. A profile
+that lacks a quote, a section or an https source is refused at load time, and the test suite proves
+it. Adding a country means adding a JSON file with citations, not code.
 
 ## The ratchet: the gate you can actually switch on
 
@@ -246,6 +324,7 @@ jobs:
 | `comment-on-pr` | `false` | Keep one comment updated on the pull request. Needs `pull-requests: write`. |
 | `fail-on-findings` | `false` | Fail if anything vulnerable is found at all. Honest but unusable on day one; prefer `fail-on-increase`. |
 | `seal` | `false` | Preview, not yet usable. See below. |
+| `profile` | — | National profiles to evaluate against, comma-separated or `all`: `nist-ir-8547`, `cnsa2`, `bsi`, `anssi`, `asd-ism`, `ncsc`, `cccs`. Empty leaves every output exactly as in v1.3.0. See [National profiles](#national-profiles-one-scan-every-national-guide). |
 | `token` | job token | Used only for the SARIF upload and the pull-request comment. |
 
 ### Outputs
@@ -258,6 +337,7 @@ jobs:
 | `increased` | Families that went up against the baseline. `0` with no baseline. |
 | `decreased` | Families that went down. |
 | `truncated` | `true` when the scan could not read everything, so a clean result must not be read as clean. |
+| `profile-conflicts` | Only with two or more profiles: how many detected algorithms (plus hybrid postures) the selected guides judge differently. |
 | `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
 
 ### It never counts itself

@@ -1,0 +1,12 @@
+
+  PQC Readiness Scan — quantum-vulnerable cryptography in this repository
+[2m  1 files scanned · CycloneDX CBOM written to cbom.json[0m
+
+[32m  No quantum-vulnerable primitives matched.[0m
+[2m  That is not a proof of absence: a static scan misses dynamic loading, vendored[0m
+[2m  binaries, hardware modules and anything behind an abstraction it cannot see.[0m
+[32m  Already quantum-resistant: ML-DSA (FIPS 204), ML-KEM (FIPS 203), SHA-2[0m
+
+[2m  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.[0m
+[2m  This inventory is free and runs entirely in your runner. Nothing was uploaded.[0m
+
