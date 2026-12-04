@@ -1,0 +1,12 @@
+{
+  "tool": "pqc-readiness-scan",
+  "version": "1.4.0",
+  "created_at": "2026-12-04T07:37:52.819Z",
+  "note": "Frozen counts per algorithm family, for the ratchet. Regenerate deliberately: overwriting this file forgives every regression since it was written.",
+  "counts": {
+    "ecdsa": 1,
+    "ecdh": 1
+  },
+  "files_scanned": 4,
+  "coverage_limits": []
+}

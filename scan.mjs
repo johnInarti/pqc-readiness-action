@@ -66,13 +66,42 @@ if (PROFILE_RAW.trim()) {
   }
 }
 /**
+ * Calendario de retirada y mapa de avisos (v1.5.0). Igual que los perfiles: vacio = salida de
+ * v1.4.0 intacta, los modulos ni siquiera se importan. Las fechas viven en
+ * calendar/deprecation-calendar.json (con cita) y los «anos restantes» se calculan desde la fecha
+ * del escaneo, o desde calendar-as-of para poder reproducir un informe.
+ */
+const CALENDAR_ON = input('PQC_CALENDAR', 'calendar', 'false') === 'true';
+const CALENDAR_AS_OF_RAW = input('PQC_CALENDAR_AS_OF', 'calendar-as-of', '');
+const ADVISORY_RAW = input('PQC_ADVISORY', 'advisory', '');
+let CALENDAR = null;   // { mod, cal }
+let ADVISORIES = null; // { mod, list }
+const cleanErr = (e) => String(e.message).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+if (CALENDAR_ON) {
+  const mod = await import('./calendar.mjs');
+  try {
+    CALENDAR = { mod, cal: mod.loadCalendar() };
+    if (CALENDAR_AS_OF_RAW.trim()) mod.parseAsOf(CALENDAR_AS_OF_RAW, '');
+  } catch (e) { console.error(`  calendar: ${cleanErr(e)}`); process.exit(2); }
+} else if (CALENDAR_AS_OF_RAW.trim()) {
+  console.error('  calendar-as-of was given but calendar is not true; refusing to ignore it silently.');
+  process.exit(2);
+}
+if (ADVISORY_RAW.trim()) {
+  const mod = await import('./advisories.mjs');
+  try { ADVISORIES = { mod, list: mod.loadAdvisories(ADVISORY_RAW) }; } catch (e) { console.error(`  advisory: ${cleanErr(e)}`); process.exit(2); }
+}
+/** Los perfiles y el mapa de avisos usan la misma deteccion de conjuntos de parametros e hibridos. */
+let SUBJECT_DETECT = PROFILES ? PROFILES.mod : null;
+if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs');
+/**
  * Destino del sellado. La variable de entorno existe para poder probar contra un servidor local,
  * pero en Actions el `env` de un workflow o de un workflow reutilizable que no controlas se hereda
  * hacia abajo: sin restringirla, alguien podía redirigir el sellado a otro host, en texto claro, y
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.4.0';
+const TOOL_VERSION = '1.5.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -393,7 +422,7 @@ const MAX_LOCATIONS = 200;
  * apoyará en una cobertura que nunca existió.
  */
 const skipped = { fileCap: false, depthCap: 0, tooBig: 0, unreadable: 0, skippedDirs: new Set(),
-  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, inventoryDoc: 0, profileDoc: 0 };
+  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0 };
 
 /** Rutas que este propio pase escribe. Se saltan siempre, pase lo que pase. */
 const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OUT].filter(Boolean).map((x) => path.resolve(x)));
@@ -404,6 +433,8 @@ const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OU
 const IS_INVENTORY_DOC = /"bomFormat"\s*:\s*"CycloneDX"|sarif-schema-2\.1\.0|"\$schema"\s*:\s*"[^"]*sarif|"tool"\s*:\s*"pqc-readiness-scan"/i;
 /** Un perfil nacional de esta accion (v1.4.0): datos que CITAN guias, no sitios de criptografia. */
 const IS_PROFILE_DOC = /"kind"\s*:\s*"pqc-readiness-scan national profile"/;
+/** El calendario y los mapas de avisos (v1.5.0): tambien citan textos oficiales. */
+const IS_CALENDAR_DOC = /"kind"\s*:\s*"pqc-readiness-scan (?:deprecation calendar|advisory map)"/;
 
 function walk(dir, acc = [], depth = 0) {
   if (acc.length >= MAX_FILES) { skipped.fileCap = true; return acc; }
@@ -488,6 +519,7 @@ for (const f of files) {
   // menciones de algoritmos son metadatos de un informe, no sitios donde se ejecute criptografia.
   if (IS_INVENTORY_DOC.test(text.slice(0, 4096))) { skipped.inventoryDoc++; continue; }
   if (IS_PROFILE_DOC.test(text.slice(0, 4096))) { skipped.profileDoc++; continue; }
+  if (IS_CALENDAR_DOC.test(text.slice(0, 4096))) { skipped.calendarDoc++; continue; }
 
   // Separadores POSIX siempre. Un CBOM se archiva, se difunde y se compara; con los separadores
   // nativos de Windows el mismo repositorio produciría dos documentos distintos.
@@ -559,7 +591,7 @@ for (const f of files) {
         else e.truncated = true;
       }
     }
-    if (PROFILES) PROFILES.mod.detectLine(line, kindAt, profileCounts);
+    if (SUBJECT_DETECT) SUBJECT_DETECT.detectLine(line, kindAt, profileCounts);
   }
 }
 
@@ -581,6 +613,23 @@ if (PROFILES) {
   profileEval = PROFILES.mod.evaluate(PROFILES.list, profileCounts);
 }
 const now = new Date().toISOString();
+/** Calendario: solo las familias clasicas en CODIGO, las mismas cifras que el titular. */
+let calendarEval = null;
+if (CALENDAR) {
+  const detected = {};
+  for (const id of Object.keys(CALENDAR.mod.FAMILIES)) if (found.has(id) && codeOf(found.get(id)) > 0) detected[id] = codeOf(found.get(id));
+  calendarEval = CALENDAR.mod.evaluate(CALENDAR.cal, detected, CALENDAR.mod.parseAsOf(CALENDAR_AS_OF_RAW, now));
+}
+/** Mapa de avisos: que evidencia de este escaneo existe, por identificador. */
+let advisoryEval = null;
+if (ADVISORIES) {
+  const present = {};
+  for (const [id, e] of found) if (codeOf(e) > 0) present[`family:${id}`] = codeOf(e);
+  for (const [id, e] of resistant) if (e.count > 0) present[`resistant:${id}`] = e.count;
+  for (const [id, n] of Object.entries(profileCounts)) if (n > 0) present[`subject:${id}`] = n;
+  if (BASELINE_PATH && fs.existsSync(BASELINE_PATH)) present.baseline = 1;
+  advisoryEval = ADVISORIES.mod.evaluate(ADVISORIES.list, present);
+}
 
 // CycloneDX 1.6 with cryptographic-asset components (CBOM / ECMA-424).
 //
@@ -629,6 +678,7 @@ const deliberateNotes = [];
 if (skipped.ownOutput) deliberateNotes.push(`${skipped.ownOutput} of this scan's own output file(s) were excluded on purpose`);
 if (skipped.inventoryDoc) deliberateNotes.push(`${skipped.inventoryDoc} existing CBOM/SARIF inventory document(s) were excluded on purpose: their algorithm names are report metadata, not call sites`);
 if (skipped.profileDoc) deliberateNotes.push(`${skipped.profileDoc} national-profile data file(s) were excluded on purpose: they quote national guides, they are not call sites`);
+if (skipped.calendarDoc) deliberateNotes.push(`${skipped.calendarDoc} deprecation-calendar or advisory-map data file(s) were excluded on purpose: they quote official texts, they are not call sites`);
 if (skipped.deadline) truncationNotes.push(`the ${DEADLINE_MS}ms deadline was reached, so the scan is INCOMPLETE (raise PQC_TIMEOUT_MS)`);
 if (skipped.byteBudget) truncationNotes.push(`the ${MAX_TOTAL_BYTES}-byte total budget was reached, so the scan is INCOMPLETE`);
 if (skipped.unreadable) truncationNotes.push(`${skipped.unreadable} path(s) could not be read`);
@@ -655,6 +705,8 @@ const cbom = {
       // poder saber qué quedó fuera; si no, lo leerá como un barrido completo.
       { name: 'fractalai:coverage_limits', value: coverageNotes.length ? coverageNotes.join('; ') : 'No cap was hit: every matching file under the scanned path was read.' },
       ...(profileEval ? PROFILES.mod.cbomProperties(profileEval) : []),
+      ...(calendarEval ? CALENDAR.mod.cbomProperties(calendarEval) : []),
+      ...(advisoryEval ? ADVISORIES.mod.cbomProperties(advisoryEval) : []),
     ],
   },
   components: [
@@ -688,6 +740,7 @@ const cbom = {
         ...(e.truncated ? [{ name: 'fractalai:locations_truncated',
           value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count above is the real total.` }] : []),
         ...(profileEval ? [PROFILES.mod.componentProperty(profileEval, id)].filter(Boolean) : []),
+        ...(calendarEval ? [CALENDAR.mod.componentProperty(calendarEval, id)].filter(Boolean) : []),
       ],
     })),
     ...[...resistant.entries()].map(([id, e]) => ({
@@ -915,6 +968,8 @@ function buildReport() {
 
   L.push('## The deadline', '');
   L.push('NIST IR 8547 deprecates RSA, ECDSA, ECDH, finite-field Diffie-Hellman and DSA **after 2030** and disallows them **after 2035**. CNSA 2.0 brings that forward to **2027** for US national-security systems.', '');
+  // Con `calendar: true`, el calendario fechado y citado va justo despues de la frase fija.
+  if (calendarEval) L.push(CALENDAR.mod.renderMarkdown(calendarEval));
 
   if (harvest.length) {
     L.push('## First: what is already losing ground', '');
@@ -994,6 +1049,7 @@ function buildReport() {
   }
 
   if (profileEval) L.push(PROFILES.mod.renderMarkdown(profileEval));
+  if (advisoryEval) L.push(ADVISORIES.mod.renderMarkdown(advisoryEval));
 
   L.push('## How to read the numbers', '');
   L.push('An occurrence is one match on one line. A line matching two families counts once for each, because both are present. The occurrence count is the real total; only the **locations** are capped, and whenever that happens the document says so explicitly.', '');
@@ -1243,6 +1299,8 @@ if (profileEval) {
   if (profileEval.results.length > 1) console.log(`    Conflicts between profiles: ${nConf}${nConf ? ' (see the report for the quotes and the common path)' : ''}`);
   console.log('');
 }
+if (calendarEval) { for (const l of CALENDAR.mod.logLines(calendarEval)) console.log(l); console.log(''); }
+if (advisoryEval) { for (const l of ADVISORIES.mod.logLines(advisoryEval)) console.log(l); console.log(''); }
 console.log(dim('  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.'));
 console.log(dim(SEAL
   ? '  This inventory is free and ran entirely in your runner. seal: true, so a redacted copy is sent next.'
@@ -1359,6 +1417,8 @@ if (gh) {
     `advisories=${[...review.values()].filter((e) => e.code > 0).length}`,
     // Solo con perfiles, para que sin `profile` el archivo de salidas sea el de v1.3.0.
     ...(profileEval ? [`profile-conflicts=${profileEval.conflicts.length + profileEval.hybridConflicts.length}`] : []),
+    // Solo con calendario: dias hasta la fecha mas temprana que aplica a algo detectado.
+    ...(calendarEval ? [`calendar-earliest-days=${calendarEval.rows.length ? calendarEval.rows[0].rem.days : ''}`] : []),
   ];
   if (SARIF_OUT) { const d2 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex'); lines.push(`sarif<<${d2}`, SARIF_RAW, d2); }
   fs.appendFileSync(gh, lines.join('\n') + '\n');
@@ -1379,6 +1439,8 @@ if (sum) {
     ...(totalAside ? ['', `${totalAside} further mentions in comments, documentation, test material or in lines that forbid the algorithm. Listed in the CBOM, not counted here.`] : []),
     ...(coverageNotes.length ? ['', `Coverage limits: ${coverageNotes.join('; ')}`] : []),
     ...(profileEval ? ['', PROFILES.mod.renderMarkdown(profileEval, { heading: '###' })] : []),
+    ...(calendarEval ? ['', CALENDAR.mod.renderMarkdown(calendarEval, { heading: '###' })] : []),
+    ...(advisoryEval ? ['', ADVISORIES.mod.renderMarkdown(advisoryEval, { heading: '###' })] : []),
     '',
     ...(codeFamilies ? ['| Algorithm | Occurrences | Lines | Why it matters |', '|---|---:|---:|---|',
       ...[...found.values()].filter((e) => codeOf(e) > 0).map((e) => `| ${e.name} | ${codeOf(e)} | ${e.codeLines} | ${e.why} |`)] : ['No vulnerable primitives matched in code (not a proof of absence).']),

@@ -936,7 +936,7 @@ const goldenNorm = (s) => s
   .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
   .replace(/Generated \S+ by/g, 'Generated <time> by')
   .replace(/PQC_EOF_[0-9a-f]{32}/g, 'PQC_EOF_<rand>')
-  .replace(/1\.[34]\.0/g, '<version>');
+  .replace(/1\.[345]\.0/g, '<version>');
 
 check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c)', () => {
   const GOLD = path.join(HERE, 'golden', 'v1.3.0');
@@ -1092,6 +1092,257 @@ check('a national-profile file in a scanned repository is data, not a call site'
   const r = run([`--path=${d}`, '--output=profdoc.json']);
   assert(vulnNames(cbom('profdoc.json')).length === 0, 'the quotes inside a profile were counted as RSA/ECDSA call sites');
   assert(/national-profile data file\(s\) were excluded on purpose/.test(r.out), 'the exclusion was silent');
+});
+
+// ───────────────────────── Deprecation calendar and advisory map (v1.5.0) ─────────────────────────
+// The dates are data with a quote each, a rule without a quote is refused, a changed date in the
+// JSON changes the report, years remaining are computed from the scan date, and with neither input
+// set every output is the v1.4.0 output (profiles included, but for one deliberate correction).
+const CAL = await import(new URL('../calendar.mjs', import.meta.url).href);
+const ADV = await import(new URL('../advisories.mjs', import.meta.url).href);
+const calData = () => JSON.parse(fs.readFileSync(CAL.CALENDAR_FILE, 'utf8'));
+const advData = () => JSON.parse(fs.readFileSync(path.join(ADV.ADVISORY_DIR, 'nsa-immediate-actions.json'), 'utf8'));
+const calProp = (doc) => JSON.parse(doc.metadata.properties.find((p) => p.name === 'fractalai:deprecation_calendar').value);
+const DEMO = path.join(HERE, 'fixtures', 'profiles-demo');
+
+/** A copy of the action whose calendar and advisory files can be edited on disk. */
+function actionCopy(name, editCal, editAdv) {
+  const copy = path.join(WORK, name);
+  fs.rmSync(copy, { recursive: true, force: true });
+  for (const d of ['profiles', 'calendar', 'advisories']) fs.cpSync(path.join(ACTION, d), path.join(copy, d), { recursive: true });
+  for (const f of ['scan.mjs', 'profiles.mjs', 'calendar.mjs', 'advisories.mjs']) fs.copyFileSync(path.join(ACTION, f), path.join(copy, f));
+  if (editCal) { const c = calData(); editCal(c); fs.writeFileSync(path.join(copy, 'calendar', 'deprecation-calendar.json'), JSON.stringify(c, null, 2)); }
+  if (editAdv) { const a = advData(); editAdv(a); fs.writeFileSync(path.join(copy, 'advisories', 'nsa-immediate-actions.json'), JSON.stringify(a, null, 2)); }
+  return path.join(copy, 'scan.mjs');
+}
+const runWith = (scanner, args) => {
+  const r = spawnSync(process.execPath, [scanner, ...args], { cwd: WORK, encoding: 'utf8', env: { ...process.env, PQC_CALENDAR: '', PQC_ADVISORY: '', PQC_PROFILE: '' } });
+  return { code: r.status, out: (r.stdout || '') + (r.stderr || ''), stdout: r.stdout || '' };
+};
+
+check('the shipped calendar validates; every rule, class of system and announced revision is quoted with section and https source', () => {
+  const c = calData();
+  assert(CAL.validateCalendar(c).length === 0, CAL.validateCalendar(c).join('; '));
+  const cites = [...c.rules.map((r) => r.cite), ...Object.values(c.classes).map((x) => x.cite), ...c.pending_revisions.map((p) => p.cite)];
+  for (const x of cites) assert(x.quote.length > 30 && x.section && c.sources.find((s) => s.id === x.source && /^https:\/\//.test(s.url)), `bad cite ${JSON.stringify(x).slice(0, 120)}`);
+  for (const id of ['ir8547', 'eo14412', 'cnsa2-faq', 'nist-statement']) assert(c.sources.some((s) => s.id === id), `source ${id} missing`);
+  // Nothing in the file is a countdown: years remaining are always computed.
+  assert(!/remaining|years_left|years left/i.test(JSON.stringify(c.rules)), 'a rule stores a countdown instead of a date');
+});
+
+check('the calendar reflects the final IR 8547 tables: Table 2 signatures and Table 4 key establishment, deprecated after 2030 and disallowed after 2035', () => {
+  const c = calData();
+  const rule = (id) => c.rules.find((r) => r.id === id);
+  for (const [id, fam, yr] of [['nist-signature-deprecated', ['rsa', 'ecdsa', 'eddsa'], 2030], ['nist-signature-disallowed', ['rsa', 'ecdsa', 'eddsa'], 2035],
+    ['nist-kex-deprecated', ['dh', 'ecdh', 'rsa'], 2030], ['nist-kex-disallowed', ['dh', 'ecdh', 'rsa'], 2035]]) {
+    const r = rule(id);
+    assert(r && r.basis === 'table' && r.when.type === 'after-year' && r.when.year === yr, `${id} wrong`);
+    assert(JSON.stringify(r.families.slice().sort()) === JSON.stringify(fam.slice().sort()), `${id} families ${r.families}`);
+    for (const f of fam) assert(new RegExp(`after ${yr}$`).test(r.table_rows[f]), `${id}: table row for ${f} does not end with "after ${yr}"`);
+  }
+  // DSA and X25519 are not rows of either table in the final text: the calendar must not pretend they are.
+  for (const id of ['nist-other-deprecated', 'nist-other-disallowed']) assert(rule(id).basis === 'general' && !rule(id).table_rows, `${id} claims a table row`);
+  // Same years as the cited sentence of the national profile.
+  const q = loadP('nist-ir-8547').rules.find((r) => r.id === 'classical').cite.quote;
+  assert(/after 2030/.test(q) && /after 2035/.test(q), 'profile and calendar disagree on the NIST years');
+  assert(/31 Dec 2031/.test(loadP('nist-ir-8547').rules.find((r) => r.id === 'classical').summary), 'profile summary still omits the 2031 signature date');
+});
+
+check('EO 14412 rules quote the order itself (Sec. 4(b)) and are limited to federal high value assets and high impact systems', () => {
+  const c = calData();
+  for (const [id, date, use] of [['eo14412-kex', '2030-12-31', 'kex'], ['eo14412-signature', '2031-12-31', 'signature']]) {
+    const r = c.rules.find((x) => x.id === id);
+    assert(r.cite.source === 'eo14412' && /^Sec\. 4\(b\)/.test(r.cite.section) && r.class === 'us-federal-hva' && r.when.date === date && r.use === use, `${id} wrong`);
+  }
+  assert(c.sources.find((s) => s.id === 'eo14412').url.startsWith('https://www.whitehouse.gov/presidential-actions/2026/06/'), 'EO not cited from the primary text');
+  assert(/excluding National Security Systems/.test(c.classes['us-federal-hva'].cite.quote), 'the class does not quote the NSS exclusion');
+});
+
+check('sabotage: a calendar rule without a quote, section or known source, or with a bad date, is refused', () => {
+  const mutate = (f) => { const c = calData(); f(c); return CAL.validateCalendar(c); };
+  assert(mutate((c) => { delete c.rules[0].cite.quote; }).some((e) => /no verbatim quote/.test(e)), 'missing quote accepted');
+  assert(mutate((c) => { c.rules[0].cite.quote = '  '; }).some((e) => /no verbatim quote/.test(e)), 'blank quote accepted');
+  assert(mutate((c) => { delete c.rules[0].cite; }).some((e) => /missing cite/.test(e)), 'rule without cite accepted');
+  assert(mutate((c) => { delete c.rules[3].cite.section; }).some((e) => /section/.test(e)), 'missing section accepted');
+  assert(mutate((c) => { c.rules[6].cite.source = 'nowhere'; }).some((e) => /unknown source/.test(e)), 'unknown source accepted');
+  assert(mutate((c) => { delete c.classes['us-nss'].cite; }).some((e) => /class us-nss/.test(e)), 'uncited class accepted');
+  assert(mutate((c) => { delete c.pending_revisions[0].cite.quote; }).some((e) => /pending revision/.test(e)), 'uncited revision notice accepted');
+  assert(mutate((c) => { c.rules[7].when.date = '2031-02-30'; }).some((e) => /YYYY-MM-DD/.test(e)), 'impossible date accepted');
+  assert(mutate((c) => { delete c.rules[0].table_rows.rsa; }).some((e) => /no table row/.test(e)), 'table basis without its row accepted');
+  assert(mutate((c) => { c.rules[0].when.year = 2029; }).some((e) => /does not say "deprecated after 2029"/.test(e)), 'a year edited without its table row accepted');
+  assert(mutate((c) => { c.rules[0].families.push('rot13'); }).some((e) => /unknown family/.test(e)), 'unknown family accepted');
+  assert(mutate((c) => { c.rules[1].id = c.rules[0].id; }).some((e) => /duplicate/.test(e)), 'duplicate rule id accepted');
+  assert(mutate((c) => { c.sources[0].url = 'http://nvlpubs.nist.gov/x.pdf'; }).some((e) => /https/.test(e)), 'plain-http source accepted');
+});
+
+check('sabotage: the scanner refuses to run with an uncited calendar, and writes nothing', () => {
+  const sc = actionCopy('cal-uncited', (c) => { delete c.rules.find((r) => r.id === 'eo14412-kex').cite.quote; });
+  const r = runWith(sc, [`--path=${DEMO}`, '--output=cal-uncited.json', '--calendar=true']);
+  assert(r.code === 2 && /calendar: .*no verbatim quote/.test(r.out), `an uncited calendar was used (exit ${r.code}) ${r.out.slice(0, 200)}`);
+  assert(!fs.existsSync(path.join(WORK, 'cal-uncited.json')), 'a CBOM was written with an uncited calendar');
+});
+
+check('sabotage: changing one date in the calendar JSON changes the report, the CBOM and the log, and flags the fixed sentence', () => {
+  const args = (n) => [`--path=${DEMO}`, `--output=${n}.json`, `--report=${n}.md`, '--calendar=true', '--calendar-as-of=2026-12-04'];
+  const a = runWith(actionCopy('cal-a'), args('cal-a'));
+  // What a maintainer would do: change the year and the transcribed table rows, nothing else.
+  const b = runWith(actionCopy('cal-b', (c) => {
+    const r = c.rules.find((x) => x.id === 'nist-signature-deprecated');
+    r.when.year = 2028;
+    for (const f of Object.keys(r.table_rows)) r.table_rows[f] = r.table_rows[f].replace('after 2030', 'after 2028');
+  }), args('cal-b'));
+  assert(a.code === 0 && b.code === 0, `exit ${a.code}/${b.code}`);
+  const ma = fs.readFileSync(path.join(WORK, 'cal-a.md'), 'utf8'), mb = fs.readFileSync(path.join(WORK, 'cal-b.md'), 'utf8');
+  assert(ma !== mb, 'editing the JSON did not change the report');
+  assert(/\| ECDSA \| 1 \|[^\n]*\| after 2030 \(4\.1 y\) \//.test(ma) && /\| ECDSA \| 1 \|[^\n]*\| after 2028 \(2\.1 y\) \//.test(mb), 'the ECDSA row did not follow the JSON');
+  assert(/\| deprecated \| after 2028 \| 2\.1 \(759 days\) \| ECDSA/.test(mb), 'the per-class row did not follow the JSON');
+  assert(!/out of date/.test(ma) && /The fixed sentence under "The deadline" is out of date/.test(mb), 'the drift of the fixed sentence was not reported');
+  const ra = calProp(cbom('cal-a.json')).rules.find((x) => x.rule === 'nist-signature-deprecated');
+  const rb = calProp(cbom('cal-b.json')).rules.find((x) => x.rule === 'nist-signature-deprecated');
+  assert(ra.bites_on === '2031-01-01' && rb.bites_on === '2029-01-01' && rb.days_remaining === 759, `CBOM did not follow: ${ra.bites_on} ${rb.bites_on} ${rb.days_remaining}`);
+  assert(/NIST deprecated after 2028 \(2\.1 y\)/.test(b.out), 'the log did not follow the JSON');
+  // A new announced revision is also just data.
+  const c2 = runWith(actionCopy('cal-c', (c) => { c.pending_revisions = []; }), args('cal-c'));
+  assert(c2.code === 0 && !/Revision announced/.test(fs.readFileSync(path.join(WORK, 'cal-c.md'), 'utf8')) && /Revision announced \(NIST, 2026-12-03\)/.test(ma), 'the revision notice is not driven by the data');
+});
+
+check('years remaining are computed from the scan date (or calendar-as-of), never read from a literal', () => {
+  const at = (asOf, n) => { const r = run([`--path=${DEMO}`, `--output=${n}.json`, '--calendar=true', ...(asOf ? [`--calendar-as-of=${asOf}`] : [])]); assert(r.code === 0, r.out.slice(0, 200)); return calProp(cbom(`${n}.json`)); };
+  const p1 = at('2026-12-04', 'yr1'), p2 = at('2029-06-30', 'yr2'), p3 = at('2032-01-01', 'yr3'), p0 = at('', 'yr0');
+  const d = (p) => p.rules.find((x) => x.rule === 'nist-signature-deprecated').days_remaining;
+  assert(d(p1) === 1489 && d(p2) === 550 && d(p3) === -365, `days ${d(p1)} ${d(p2)} ${d(p3)}`);
+  const today = new Date().toISOString().slice(0, 10);
+  assert(p0.as_of === today && d(p0) === Math.round((Date.parse('2031-01-01T00:00:00Z') - Date.parse(`${today}T00:00:00Z`)) / 86400000), 'without calendar-as-of the count is not from today');
+  run([`--path=${DEMO}`, '--output=yr3.json', '--report=yr3.md', '--calendar=true', '--calendar-as-of=2032-01-01']);
+  assert(/in effect \(1\.0 years ago\)/.test(fs.readFileSync(path.join(WORK, 'yr3.md'), 'utf8')), 'a passed date is not reported as in effect');
+});
+
+check('calendar-as-of is refused when malformed or when calendar is off', () => {
+  const r1 = run([`--path=${DEMO}`, '--output=asof1.json', '--calendar=true', '--calendar-as-of=04/12/2026']);
+  const r2 = run([`--path=${DEMO}`, '--output=asof2.json', '--calendar-as-of=2026-12-04']);
+  assert(r1.code === 2 && /YYYY-MM-DD/.test(r1.out), `malformed as-of accepted (exit ${r1.code})`);
+  assert(r2.code === 2 && /calendar is not true/.test(r2.out), `as-of without calendar accepted (exit ${r2.code})`);
+});
+
+check('the fixed v1.3.0 deadline sentences still agree with the calendar data (goes red when the JSON is revised)', () => {
+  // Those sentences stay byte for byte in the default output. If NIST revises its timeline and
+  // only the JSON is edited, the calendar section is right and says so, but this check fails so
+  // the release that ships the new dates also updates the fixed sentences and their golden files.
+  const drift = CAL.fixedSentenceDrift(calData());
+  assert(drift.length === 0, `the calendar data no longer matches the fixed sentences: ${JSON.stringify(drift)}. Update the deadline sentences in scan.mjs and pr-comment.mjs, FIXED_SENTENCE_YEARS in calendar.mjs, and regenerate the golden files.`);
+  // Sabotage of the guard itself: a revised NIST year must be seen as drift.
+  const revised = calData();
+  for (const r of revised.rules.filter((x) => x.class === 'nist-all' && x.event === 'deprecated')) r.when.year = 2029;
+  assert(CAL.fixedSentenceDrift(revised).some((d) => d.what === 'deprecated' && d.data[0] === 2029), 'a revised NIST year was not reported as drift');
+  const src = fs.readFileSync(SCAN, 'utf8');
+  const y = CAL.FIXED_SENTENCE_YEARS;
+  assert(src.includes(`**after ${y.deprecated}** and disallows them **after ${y.disallowed}**`) && src.includes(`forward to **${y.cnsa2}**`), 'FIXED_SENTENCE_YEARS does not describe the sentence in scan.mjs');
+});
+
+check('without calendar and advisory, the profile outputs are those of v1.4.0 except one deliberate NIST correction', () => {
+  const GOLD = path.join(HERE, 'golden', 'v1.4.0', 'profiles-demo-all');
+  const work = path.join(WORK, 'gold14');
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.cpSync(DEMO, path.join(work, 'src'), { recursive: true });
+  const r = spawnSync(process.execPath, [SCAN, '--path=src', '--output=cbom.json', '--sarif=pqc.sarif', '--report=report.md',
+    '--badge=badge.json', '--baseline=baseline.json', '--write-baseline=true', '--profile=all'], {
+    cwd: work, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: path.join(work, 'gh-output.txt'), GITHUB_STEP_SUMMARY: path.join(work, 'summary.md'), GITHUB_ACTIONS: '', GITHUB_WORKSPACE: '', PQC_PROFILE: '', PQC_CALENDAR: '', PQC_ADVISORY: '' },
+  });
+  assert(r.status === 0, `exit ${r.status}`);
+  fs.writeFileSync(path.join(work, 'stdout.txt'), r.stdout);
+  // The ONLY intended change: the NIST classical summary now lists which families are table rows
+  // and adds the 31 Dec 2031 signature date for federal high value assets (final IR 8547 §4).
+  const OLD = 'Quantum-vulnerable public-key cryptography: deprecated after 2030, disallowed after 2035 (Tables 2 and 4); federal high-impact systems earlier (key establishment by 31 Dec 2030).';
+  const NEW = loadP('nist-ir-8547').rules.find((x) => x.id === 'classical').summary;
+  let seen = 0;
+  for (const f of ['stdout.txt', 'cbom.json', 'pqc.sarif', 'report.md', 'badge.json', 'baseline.json', 'gh-output.txt', 'summary.md']) {
+    const raw = fs.readFileSync(path.join(GOLD, f), 'utf8');
+    seen += raw.split(OLD).length - 1;
+    const want = goldenNorm(raw.split(OLD).join(NEW));
+    const got = goldenNorm(fs.readFileSync(path.join(work, f), 'utf8'));
+    if (want !== got) {
+      let i = 0; while (i < want.length && want[i] === got[i]) i++;
+      throw new Error(`${f} differs from v1.4.0 at byte ${i}: …${JSON.stringify(got.slice(Math.max(0, i - 40), i + 40))}`);
+    }
+  }
+  assert(seen >= 3, `the corrected sentence should appear in several v1.4.0 outputs, found ${seen}`);
+});
+
+check('calendar and advisory add sections but never change a finding, the counts, the badge, the baseline or the SARIF results', () => {
+  run([`--path=${DEMO}`, '--output=ca0.json', '--sarif=ca0.sarif', '--badge=ca0b.json', '--baseline=ca0base.json', '--write-baseline=true']);
+  run([`--path=${DEMO}`, '--output=ca1.json', '--sarif=ca1.sarif', '--badge=ca1b.json', '--baseline=ca1base.json', '--write-baseline=true', '--calendar=true', '--advisory=nsa-immediate-actions']);
+  const rd = (f) => JSON.parse(fs.readFileSync(path.join(WORK, f), 'utf8'));
+  assert(JSON.stringify(rd('ca0.sarif').runs[0].results) === JSON.stringify(rd('ca1.sarif').runs[0].results), 'SARIF results changed');
+  assert(JSON.stringify(rd('ca0b.json')) === JSON.stringify(rd('ca1b.json')), 'badge changed');
+  assert(JSON.stringify(rd('ca0base.json').counts) === JSON.stringify(rd('ca1base.json').counts), 'baseline counts changed');
+  const occ = (f) => cbom(f).metadata.properties.find((p) => p.name === 'fractalai:occurrences_total').value;
+  assert(occ('ca0.json') === occ('ca1.json'), 'finding count changed');
+});
+
+check('a repository with no classical public-key cryptography gets no dates, and says why', () => {
+  const r = run([`--path=${path.join(HERE, 'fixtures', 'resistant')}`, '--output=calres.json', '--report=calres.md', '--calendar=true']);
+  assert(r.code === 0 && /No quantum-vulnerable public-key family was detected in code/.test(fs.readFileSync(path.join(WORK, 'calres.md'), 'utf8')), 'empty calendar not explained');
+  assert(calProp(cbom('calres.json')).rules.length === 0, 'rules reported for a clean repository');
+});
+
+check('the shipped advisory map quotes every item; observable items list evidence and limits, the rest say why not', () => {
+  const a = advData();
+  assert(ADV.validateAdvisory(a).length === 0, ADV.validateAdvisory(a).join('; '));
+  assert(a.actions.length === 6 && a.actions.map((x) => x.n).join() === '1,2,3,4,5,6', 'the advisory has six actions');
+  const items = a.actions.flatMap((x) => x.items);
+  assert(items.length >= 30 && items.filter((i) => i.observable === 'no').length >= 15, `expected many items, most not observable (${items.length})`);
+  const live = items.find((i) => /live traffic detection/.test(i.quote));
+  assert(live && live.observable === 'no' && /static scan/.test(live.reason), 'live traffic detection must be declared not observable');
+});
+
+check('sabotage: an advisory item without quote, without reason or without evidence is refused, and so is an unknown advisory', () => {
+  const mutate = (f) => { const a = advData(); f(a); return ADV.validateAdvisory(a); };
+  assert(mutate((a) => { delete a.actions[0].items[0].quote; }).some((e) => /no verbatim quote/.test(e)), 'unquoted item accepted');
+  assert(mutate((a) => { delete a.actions[0].items[2].reason; }).some((e) => /must say why/.test(e)), 'silent "not observable" accepted');
+  assert(mutate((a) => { a.actions[0].items[0].evidence = []; }).some((e) => /must list evidence/.test(e)), 'observable item without evidence accepted');
+  assert(mutate((a) => { delete a.actions[0].items[0].limits; }).some((e) => /limits/.test(e)), 'partial item without limits accepted');
+  assert(mutate((a) => { a.actions[0].items[0].evidence.push('family:telepathy'); }).some((e) => /unknown evidence/.test(e)), 'unknown evidence accepted');
+  assert(mutate((a) => { a.actions[0].items[2].evidence = ['family:rsa']; }).some((e) => /cannot list evidence/.test(e)), 'evidence on a not-observable item accepted');
+  const sc = actionCopy('adv-uncited', null, (a) => { delete a.actions[1].items[2].quote; });
+  const r1 = runWith(sc, [`--path=${DEMO}`, '--output=adv-uncited.json', '--advisory=nsa-immediate-actions']);
+  assert(r1.code === 2 && /advisory: .*no verbatim quote/.test(r1.out) && !fs.existsSync(path.join(WORK, 'adv-uncited.json')), `an uncited advisory map was used (exit ${r1.code})`);
+  const r2 = run([`--path=${DEMO}`, '--output=adv-x.json', '--advisory=nsa-everything']);
+  assert(r2.code === 2 && /unknown advisory/.test(r2.out), `an unknown advisory was accepted (exit ${r2.code})`);
+});
+
+check('the advisory map on a known repository: evidence where the scan has it, "not observable" where it cannot', () => {
+  const d = fixture('advbase', { 'src/a.js': fs.readFileSync(path.join(DEMO, 'legacy.js'), 'utf8'), 'src/b.go': fs.readFileSync(path.join(DEMO, 'tls.go'), 'utf8'), 'src/c.ts': fs.readFileSync(path.join(DEMO, 'kem.ts'), 'utf8') });
+  const r0 = run([`--path=${d}/src`, '--output=adv0.json', '--report=adv0.md', '--advisory=nsa-immediate-actions']);
+  assert(r0.code === 0, r0.out.slice(0, 200));
+  const items = (f) => JSON.parse(cbom(f).metadata.properties.find((p) => p.name === 'fractalai:advisory_map:nsa-immediate-actions').value).items;
+  const it = (f, re) => items(f).find((x) => re.test(x.quote));
+  assert(it('adv0.json', /RFC 10024/).outcome === 'supported' && it('adv0.json', /RFC 10024/).evidence.includes('subject:hybrid-kex-768'), 'hybrid group names not used as evidence');
+  assert(it('adv0.json', /^Record which algorithms/).evidence.includes('family:ecdh'), 'ECDH not used as inventory evidence');
+  assert(it('adv0.json', /live traffic/).outcome === 'not-observable', 'live detection not declared unobservable');
+  assert(it('adv0.json', /drive follow-on remediation/).outcome === 'nothing-matched', 'baseline evidence claimed without a baseline');
+  // With a committed baseline, the "verify that changes are having the intended effect" item has evidence.
+  run([`--path=${d}/src`, '--output=adv1.json', `--baseline=${d}/base.json`, '--write-baseline=true']);
+  run([`--path=${d}/src`, '--output=adv2.json', `--baseline=${d}/base.json`, '--advisory=nsa-immediate-actions']);
+  assert(it('adv2.json', /drive follow-on remediation/).outcome === 'supported', 'baseline not used as evidence');
+  const md = fs.readFileSync(path.join(WORK, 'adv0.md'), 'utf8');
+  assert(/## NSA, Immediate Actions to Push Toward Post-Quantum \(PP-26-4956\): what this scan can and cannot support/.test(md) && /\*\*not observable\*\*/.test(md) && /Evidence for an item is not completion of the item/.test(md), 'advisory section incomplete');
+  assert(/not observable by a static scan/.test(r0.out), 'the log does not summarise the advisory map');
+});
+
+check('calendar and advisory-map files in a scanned repository are data, not call sites', () => {
+  const d = fixture('caldoc', { 'data/cal.json': fs.readFileSync(CAL.CALENDAR_FILE, 'utf8'), 'data/adv.json': JSON.stringify(advData(), null, 2) });
+  const r = run([`--path=${d}`, '--output=caldoc.json']);
+  assert(vulnNames(cbom('caldoc.json')).length === 0, 'quotes inside the calendar were counted as call sites');
+  assert(/2 deprecation-calendar or advisory-map data file\(s\) were excluded on purpose/.test(r.out), 'the exclusion was silent');
+});
+
+check('calendar and advisory reach the job summary and the step outputs', () => {
+  const go = path.join(WORK, 'cal-out.txt'), sum = path.join(WORK, 'cal-sum.md');
+  const r = run([`--path=${DEMO}`, '--output=calsum.json', '--calendar=true', '--calendar-as-of=2026-12-04', '--advisory=nsa-immediate-actions'], { GITHUB_OUTPUT: go, GITHUB_STEP_SUMMARY: sum });
+  assert(r.code === 0, r.out.slice(0, 200));
+  assert(/^calendar-earliest-days=28$/m.test(fs.readFileSync(go, 'utf8')), 'calendar-earliest-days output missing or wrong');
+  const s = fs.readFileSync(sum, 'utf8');
+  assert(/### Deprecation calendar/.test(s) && /### NSA, Immediate Actions/.test(s), 'summary sections missing');
 });
 
 // ───────────────────────────── Result ─────────────────────────────

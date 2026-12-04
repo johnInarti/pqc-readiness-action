@@ -1,0 +1,259 @@
+{
+  "kind": "pqc-readiness-scan deprecation calendar",
+  "compiled_on": "2026-12-04",
+  "maintenance": "When NIST publishes the revised deprecation timeline announced on 2026-12-03, edit the NIST rules below (year/date, quote, section, source version and read_on) and remove or update the pending revision. Nothing else has to change for the calendar section; the suite then flags the fixed v1.3.0 deadline sentences that still state the old years.",
+  "sources": [
+    {
+      "id": "ir8547",
+      "authority": "NIST",
+      "title": "NIST IR 8547, Transition to Post-Quantum Cryptography Standards",
+      "version": "Final, October 2026",
+      "url": "https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf",
+      "read_on": "2026-12-04"
+    },
+    {
+      "id": "eo14412",
+      "authority": "The White House",
+      "title": "Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks",
+      "version": "June 22, 2026",
+      "url": "https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/",
+      "read_on": "2026-12-04"
+    },
+    {
+      "id": "cnsa2-faq",
+      "authority": "NSA",
+      "title": "The Commercial National Security Algorithm Suite 2.0 and Quantum Computing FAQ",
+      "version": "U/OO/6072712-26 | PP-26-3194 | October 2026 Ver. 2.2",
+      "url": "https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF",
+      "read_on": "2026-12-03",
+      "note": "media.defense.gov answered 403 to automated clients; read from the Internet Archive copy of this exact URL (snapshot 20261016052150)."
+    },
+    {
+      "id": "nist-statement",
+      "authority": "NIST",
+      "title": "NIST Statement on Implications of Recent Research on Cryptographic Security",
+      "version": "December 3, 2026",
+      "url": "https://www.nist.gov/pqc/nist-statement-implications-recent-research-cryptographic-security",
+      "read_on": "2026-12-04"
+    }
+  ],
+  "classes": {
+    "nist-all": {
+      "label": "Any system following NIST standards and guidelines",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4, p. 13",
+        "quote": "The 2030-2035 deprecation window accommodates lower-risk systems and applications with legacy constraints while full migration concludes."
+      }
+    },
+    "us-federal-hva": {
+      "label": "US federal high value assets and high impact systems (not National Security Systems)",
+      "cite": {
+        "source": "eo14412",
+        "section": "Sec. 4(b)(i)",
+        "quote": "review their inventory of HVAs and high impact systems, excluding National Security Systems;"
+      }
+    },
+    "us-nss": {
+      "label": "US National Security Systems (CNSSP 15 / CNSA 2.0)",
+      "cite": {
+        "source": "cnsa2-faq",
+        "section": "Q: How does the recent Executive Order 14412 impact your guidance?, p. 22",
+        "quote": "Transition timelines within EO 14412 apply to non-NSS systems in the FCEB and do not change CNSS Policy 15 and its timeline for NSS transition to CNSA 2.0."
+      }
+    }
+  },
+  "pending_revisions": [
+    {
+      "id": "nist-revised-timeline-2026-12",
+      "authority": "NIST",
+      "announced_on": "2026-12-03",
+      "affects": ["nist-all"],
+      "cite": {
+        "source": "nist-statement",
+        "section": "Statement of December 3, 2026",
+        "quote": "NIST is assessing the adequacy of current quantum-vulnerable encryption standards and will soon release a revised and more aggressive deprecation timeline that emphasizes PQC deployment."
+      }
+    }
+  ],
+  "rules": [
+    {
+      "id": "nist-signature-deprecated",
+      "class": "nist-all",
+      "use": "signature",
+      "families": ["rsa", "ecdsa", "eddsa"],
+      "event": "deprecated",
+      "when": { "type": "after-year", "year": 2030 },
+      "basis": "table",
+      "table_rows": {
+        "ecdsa": "Table 2: ECDSA [FIPS186], ≥ 112 bits of classical security strength, Deprecated after 2030",
+        "eddsa": "Table 2: EdDSA [FIPS186], ≥ 128 bits of classical security strength, Deprecated after 2030",
+        "rsa": "Table 2: RSA [FIPS186], ≥ 112 bits of classical security strength, Deprecated after 2030"
+      },
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.1 and Table 2, p. 15",
+        "quote": "NIST will instead deprecate all quantum-vulnerable digital signature algorithms after 2030 and disallow their use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "nist-signature-disallowed",
+      "class": "nist-all",
+      "use": "signature",
+      "families": ["rsa", "ecdsa", "eddsa"],
+      "event": "disallowed",
+      "when": { "type": "after-year", "year": 2035 },
+      "basis": "table",
+      "table_rows": {
+        "ecdsa": "Table 2: ECDSA [FIPS186], ≥ 112 bits of classical security strength, Disallowed after 2035",
+        "eddsa": "Table 2: EdDSA [FIPS186], ≥ 128 bits of classical security strength, Disallowed after 2035",
+        "rsa": "Table 2: RSA [FIPS186], ≥ 112 bits of classical security strength, Disallowed after 2035"
+      },
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.1 and Table 2, p. 15",
+        "quote": "NIST will instead deprecate all quantum-vulnerable digital signature algorithms after 2030 and disallow their use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "nist-kex-deprecated",
+      "class": "nist-all",
+      "use": "kex",
+      "families": ["dh", "ecdh", "rsa"],
+      "event": "deprecated",
+      "when": { "type": "after-year", "year": 2030 },
+      "basis": "table",
+      "table_rows": {
+        "dh": "Table 4: Finite Field DH and MQV [SP80056A], ≥ 112 bits of classical security strength, Deprecated after 2030",
+        "ecdh": "Table 4: Elliptic Curve DH and MQV [SP80056A], ≥ 112 bits of classical security strength, Deprecated after 2030",
+        "rsa": "Table 4: RSA [SP80056B], ≥ 112 bits of classical security strength, Deprecated after 2030"
+      },
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2 and Table 4, pp. 16-17",
+        "quote": "Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "nist-kex-disallowed",
+      "class": "nist-all",
+      "use": "kex",
+      "families": ["dh", "ecdh", "rsa"],
+      "event": "disallowed",
+      "when": { "type": "after-year", "year": 2035 },
+      "basis": "table",
+      "table_rows": {
+        "dh": "Table 4: Finite Field DH and MQV [SP80056A], ≥ 112 bits of classical security strength, Disallowed after 2035",
+        "ecdh": "Table 4: Elliptic Curve DH and MQV [SP80056A], ≥ 112 bits of classical security strength, Disallowed after 2035",
+        "rsa": "Table 4: RSA [SP80056B], ≥ 112 bits of classical security strength, Disallowed after 2035"
+      },
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2 and Table 4, pp. 16-17",
+        "quote": "Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "nist-other-deprecated",
+      "class": "nist-all",
+      "use": "any",
+      "families": ["dsa", "x25519"],
+      "event": "deprecated",
+      "when": { "type": "after-year", "year": 2030 },
+      "basis": "general",
+      "note": "Not a row of Table 2 or Table 4 of the final IR 8547; covered by its general statement on all quantum-vulnerable cryptography.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2, p. 17",
+        "quote": "Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "nist-other-disallowed",
+      "class": "nist-all",
+      "use": "any",
+      "families": ["dsa", "x25519"],
+      "event": "disallowed",
+      "when": { "type": "after-year", "year": 2035 },
+      "basis": "general",
+      "note": "Not a row of Table 2 or Table 4 of the final IR 8547; covered by its general statement on all quantum-vulnerable cryptography.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2, p. 17",
+        "quote": "Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "eo14412-kex",
+      "class": "us-federal-hva",
+      "use": "kex",
+      "families": ["rsa", "ecdh", "x25519", "dh"],
+      "event": "pqc-required",
+      "when": { "type": "by-date", "date": "2030-12-31" },
+      "basis": "text",
+      "note": "The order directs OMB to issue guidance requiring each agency to do this.",
+      "cite": {
+        "source": "eo14412",
+        "section": "Sec. 4(b)(ii)",
+        "quote": "transition all HVAs and high impact systems to use PQC for key establishment by December 31, 2030;"
+      }
+    },
+    {
+      "id": "eo14412-signature",
+      "class": "us-federal-hva",
+      "use": "signature",
+      "families": ["rsa", "ecdsa", "eddsa", "dsa"],
+      "event": "pqc-required",
+      "when": { "type": "by-date", "date": "2031-12-31" },
+      "basis": "text",
+      "note": "The order directs OMB to issue guidance requiring each agency to do this.",
+      "cite": {
+        "source": "eo14412",
+        "section": "Sec. 4(b)(iii)",
+        "quote": "transition all HVAs and high impact systems to use PQC for digital signatures by December 31, 2031; and"
+      }
+    },
+    {
+      "id": "cnsa2-new-acquisitions",
+      "class": "us-nss",
+      "use": "any",
+      "families": ["rsa", "ecdsa", "eddsa", "dsa", "ecdh", "x25519", "dh"],
+      "event": "required-in-new-acquisitions",
+      "when": { "type": "from-date", "date": "2027-01-01" },
+      "basis": "text",
+      "cite": {
+        "source": "cnsa2-faq",
+        "section": "Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17",
+        "quote": "CNSSP 15 states that by January 1, 2027, CNSA 2.0 algorithms will be required in all new acquisitions for NSS and NIAP Protection Profiles are being updated to enable QR certification before this date."
+      }
+    },
+    {
+      "id": "cnsa2-phase-out",
+      "class": "us-nss",
+      "use": "any",
+      "families": ["rsa", "ecdsa", "eddsa", "dsa", "ecdh", "x25519", "dh"],
+      "event": "phase-out-unless-cnsa2",
+      "when": { "type": "by-date", "date": "2030-12-31" },
+      "basis": "text",
+      "cite": {
+        "source": "cnsa2-faq",
+        "section": "Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17",
+        "quote": "By December 31, 2030, all NSS equipment and services that cannot support CNSA 2.0 must be phased out unless otherwise granted an exception."
+      }
+    },
+    {
+      "id": "cnsa2-mandated",
+      "class": "us-nss",
+      "use": "any",
+      "families": ["rsa", "ecdsa", "eddsa", "dsa", "ecdh", "x25519", "dh"],
+      "event": "cnsa2-mandated",
+      "when": { "type": "by-date", "date": "2031-12-31" },
+      "basis": "text",
+      "cite": {
+        "source": "cnsa2-faq",
+        "section": "Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17",
+        "quote": "By December 31, 2031, CNSA 2.0 algorithms are mandated for use, unless otherwise noted, to achieve full QR for NSS."
+      }
+    }
+  ]
+}

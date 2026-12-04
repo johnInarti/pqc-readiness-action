@@ -1,0 +1,106 @@
+
+  PQC Readiness Scan — quantum-vulnerable cryptography in this repository
+[2m  4 files scanned · CycloneDX CBOM written to cbom.json[0m
+
+[31m  2 quantum-vulnerable algorithm family(ies), 2 occurrence(s) in code:[0m
+
+  [31m✗[0m ECDSA — 1 occurrence(s) on 1 line(s)
+[2m      Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).[0m
+[2m      legacy.js:2[0m
+
+  [31m✗[0m ECDH — 1 occurrence(s) on 1 line(s)
+[2m      Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition.[0m
+[2m      legacy.js:2[0m
+
+[32m  Already quantum-resistant: SHA-2, ML-KEM (FIPS 203), ML-DSA (FIPS 204), AES[0m
+
+  National profiles (coincidence with the quoted guide, not certification):
+    ANSSI (France): 2 match · 2 do not match · 5 require a decision
+[2m      does not match: ECDSA (1) — Chapter 2, RecoSécuLongTerme, p. 8[0m
+[2m      does not match: ECDH (1) — Chapter 2, RecoSécuLongTerme, p. 8[0m
+[2m      matches: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — §2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes conformes, p. 34[0m
+[2m      matches: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — §2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes conformes, p. 34[0m
+[2m      requires decision: ML-KEM-768 (2) — §2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes non conformes, p. 35[0m
+[2m      requires decision: ML-KEM-1024 (2) — §2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes non conformes, p. 35[0m
+[2m      requires decision: ML-DSA-65 (2) — §2.2.3 Signature numérique, Mécanismes non conformes, p. 37[0m
+[2m      requires decision: ML-DSA-87 (2) — §2.2.3 Signature numérique, Mécanismes non conformes, p. 37[0m
+[2m      requires decision: LMS / HSS (SP 800-208) (1) — §2, XMSS/LMS recommendations, p. 4[0m
+[2m      not covered: AES-256 (1)[0m
+[2m      not covered: SHA-256 (1)[0m
+    ASD ISM (Australia): 3 match · 7 do not match · 1 require a decision
+[2m      does not match: ECDSA (1) — Planning for post-quantum cryptography[0m
+[2m      does not match: ECDH (1) — Planning for post-quantum cryptography[0m
+[2m      does not match: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250[0m
+[2m      requires decision: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — Post-quantum traditional hybrid schemes, p. 253[0m
+[2m      does not match: ML-KEM-768 (2) — Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250[0m
+[2m      matches: ML-KEM-1024 (2) — Using the Module-Lattice-Based Key Encapsulation Mechanism, ISM-1995, p. 251[0m
+[2m      does not match: ML-DSA-65 (2) — Using the Module-Lattice-Based Digital Signature Algorithm, p. 250[0m
+[2m      matches: ML-DSA-87 (2) — Using the Module-Lattice-Based Digital Signature Algorithm, ISM-1991, p. 250[0m
+[2m      does not match: LMS / HSS (SP 800-208) (1) — Cryptographic algorithms, ISM-0471, p. 247[0m
+[2m      matches: AES-256 (1) — Using symmetric cryptographic algorithms, ISM-1769, p. 252[0m
+[2m      does not match: SHA-256 (1) — Using Secure Hashing Algorithms, p. 251[0m
+    BSI TR-02102-1 (Germany): 2 match · 2 do not match · 5 require a decision
+[2m      does not match: ECDSA (1) — §2.1, p. 28[0m
+[2m      does not match: ECDH (1) — §2.1, p. 28[0m
+[2m      matches: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — §2.1, p. 28[0m
+[2m      matches: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — §2.1, p. 28[0m
+[2m      requires decision: ML-KEM-768 (2) — §2.1, p. 28[0m
+[2m      requires decision: ML-KEM-1024 (2) — §2.1, p. 28[0m
+[2m      requires decision: ML-DSA-65 (2) — §5.3.4, p. 54[0m
+[2m      requires decision: ML-DSA-87 (2) — §5.3.4, p. 54[0m
+[2m      requires decision: LMS / HSS (SP 800-208) (1) — §5.3.4.3, p. 56[0m
+[2m      not covered: AES-256 (1)[0m
+[2m      not covered: SHA-256 (1)[0m
+    CCCS ITSP.40.111 (Canada): 4 match · 2 do not match · 3 require a decision
+[2m      does not match: ECDSA (1) — §6.3 Elliptic Curve Digital Signature Algorithm[0m
+[2m      does not match: ECDH (1) — §5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone[0m
+[2m      requires decision: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — §5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone[0m
+[2m      requires decision: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — §5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone[0m
+[2m      matches: ML-KEM-768 (2) — §5.4 Module-Lattice-Based Key-Encapsulation Mechanism[0m
+[2m      matches: ML-KEM-1024 (2) — §5.4 Module-Lattice-Based Key-Encapsulation Mechanism[0m
+[2m      matches: ML-DSA-65 (2) — §6.5 Module-Lattice-Based Digital Signature Algorithm[0m
+[2m      matches: ML-DSA-87 (2) — §6.5 Module-Lattice-Based Digital Signature Algorithm[0m
+[2m      requires decision: LMS / HSS (SP 800-208) (1) — §6.7 Stateful hash-based signature schemes[0m
+[2m      not covered: AES-256 (1)[0m
+[2m      not covered: SHA-256 (1)[0m
+    NSA CNSA 2.0 (US national security systems): 3 match · 5 do not match · 3 require a decision
+[2m      does not match: ECDSA (1) — Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17[0m
+[2m      does not match: ECDH (1) — Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17[0m
+[2m      does not match: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+[2m      requires decision: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — Hybrids and composites, p. 28[0m
+[2m      does not match: ML-KEM-768 (2) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+[2m      matches: ML-KEM-1024 (2) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+[2m      does not match: ML-DSA-65 (2) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+[2m      matches: ML-DSA-87 (2) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+[2m      requires decision: LMS / HSS (SP 800-208) (1) — Q: Can I use HSS or XMSSMT from NIST SP 800-208?, p. 11[0m
+[2m      matches: AES-256 (1) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+[2m      requires decision: SHA-256 (1) — Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7[0m
+    NCSC (United Kingdom): 6 match · 2 do not match · 1 require a decision
+[2m      does not match: ECDSA (1) — The key milestones are (By 2035)[0m
+[2m      does not match: ECDH (1) — The key milestones are (By 2035)[0m
+[2m      matches: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — Recommendations on PQ/T hybrid schemes[0m
+[2m      matches: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — Recommendations on PQ/T hybrid schemes[0m
+[2m      matches: ML-KEM-768 (2) — Choosing algorithms and parameters for your use cases[0m
+[2m      matches: ML-KEM-1024 (2) — Choosing algorithms and parameters for your use cases[0m
+[2m      matches: ML-DSA-65 (2) — Choosing algorithms and parameters for your use cases[0m
+[2m      matches: ML-DSA-87 (2) — Choosing algorithms and parameters for your use cases[0m
+[2m      requires decision: LMS / HSS (SP 800-208) (1) — Hash-based signatures[0m
+[2m      not covered: AES-256 (1)[0m
+[2m      not covered: SHA-256 (1)[0m
+    NIST IR 8547 (final, Oct 2026): 8 match · 2 do not match · 1 require a decision
+[2m      does not match: ECDSA (1) — §4.1.2, p. 17[0m
+[2m      does not match: ECDH (1) — §4.1.2, p. 17[0m
+[2m      matches: Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768) (1) — §3.2.1, p. 11[0m
+[2m      matches: Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024) (1) — §3.2.1, p. 11[0m
+[2m      matches: ML-KEM-768 (2) — §4.1.2 and Table 5, p. 17[0m
+[2m      matches: ML-KEM-1024 (2) — §4.1.2 and Table 5, p. 17[0m
+[2m      matches: ML-DSA-65 (2) — §2.1.1, p. 3[0m
+[2m      matches: ML-DSA-87 (2) — §2.1.1, p. 3[0m
+[2m      requires decision: LMS / HSS (SP 800-208) (1) — §2.1.1, p. 3[0m
+[2m      matches: AES-256 (1) — §4.1.3, p. 18[0m
+[2m      matches: SHA-256 (1) — §2.1.3, p. 5[0m
+    Conflicts between profiles: 10 (see the report for the quotes and the common path)
+
+[2m  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.[0m
+[2m  This inventory is free and runs entirely in your runner. Nothing was uploaded.[0m
+

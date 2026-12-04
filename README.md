@@ -198,6 +198,60 @@ published standard, NCS-1:2020, defers post-quantum cryptography to a future ver
 that lacks a quote, a section or an https source is refused at load time, and the test suite proves
 it. Adding a country means adding a JSON file with citations, not code.
 
+## Deprecation calendar: dates as data, years counted from the scan
+
+*New in v1.5.0, opt-in.* `calendar: true` adds a dated calendar for every quantum-vulnerable family
+found in code: when it is deprecated, when it is disallowed, and when each class of system has to be
+off it, **each date quoted from its source** with section and link, and **the years remaining
+counted from the date of the scan**. Nothing in the calendar is a countdown written into a file: a
+sentence like "four years left" is true for one day.
+
+```yaml
+- uses: johnInarti/pqc-readiness-action@v1
+  with:
+    calendar: true
+    # calendar-as-of: 2026-12-04   # optional: reproduce an earlier report
+    report: PQC-REPORT.md
+```
+
+| Class of system | Source | Dates in the calendar today |
+|---|---|---|
+| Any system following NIST standards | [NIST IR 8547 final, Oct 2026](https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf), Tables 2 and 4 | RSA, ECDSA, EdDSA, DH, ECDH (table rows) and DSA, X25519 (general statement): deprecated after 2030, disallowed after 2035 |
+| US federal high value assets and high impact systems | [Executive Order 14412](https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/), Sec. 4(b) | PQC key establishment by 2030-12-31, PQC signatures by 2031-12-31 |
+| US National Security Systems | [CNSA 2.0 FAQ v2.2](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF), p. 17 | CNSA 2.0 required in new acquisitions from 2027-01-01, non-CNSA 2.0 equipment phased out by 2030-12-31, CNSA 2.0 mandated by 2031-12-31 |
+
+On 3 December 2026 NIST [announced](https://www.nist.gov/pqc/nist-statement-implications-recent-research-cryptographic-security)
+that it *"will soon release a revised and more aggressive deprecation timeline"*. The calendar
+carries that announcement as data too, and the report shows it above the NIST dates. **When the
+revised timeline is published, the change is an edit of
+[`calendar/deprecation-calendar.json`](calendar/deprecation-calendar.json)**: the year or date, the
+quote, the section and the transcribed table row. A rule without a quote, a section or an https
+source is refused (exit 2), and so is a table rule whose transcribed row does not state the same
+year as the rule.
+
+The v1.3.0 sentence under "The deadline" ("deprecates … after 2030 and disallows them after 2035")
+stays byte for byte, because every default output does. If the calendar data stops agreeing with
+it, the calendar section says so in the report, and the test suite turns red until the release
+updates that sentence too.
+
+Which class a system belongs to is not visible in code: read every row as *if this system is in
+that class*. It adds a section to the report and the job summary, `fractalai:deprecation_calendar`
+to the CBOM metadata, `fractalai:calendar_earliest` to each classical component, and the
+`calendar-earliest-days` output. It never changes a finding, a count, the badge, the baseline or a
+gate. Sources and verification: [`FUENTES-CALENDARIO-2026-12.md`](FUENTES-CALENDARIO-2026-12.md).
+
+## The NSA "Immediate Actions" advisory, item by item
+
+*New in v1.5.0, opt-in.* `advisory: nsa-immediate-actions` maps the scan onto NSA's
+[*Immediate Actions to Push Toward Post-Quantum*](https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF)
+(PP-26-4956, December 2026). Every item of its six actions is quoted. For each one the report says
+either which findings of this scan bear on it (for example the RFC 10024 hybrid group names for
+*"configure according to IETF RFC 10024 specifications"*, or committed key material for *"Review all
+X.509 certificates"*) and what that evidence cannot show, or that it is **not observable** by a
+static scan, and why. Of the 32 items, 19 are not observable: servers, owners, mission criticality,
+vendor engagement and live traffic detection are not in source text. That is said, not implied by
+silence. **Evidence for an item is not completion of the item.**
+
 ## The ratchet: the gate you can actually switch on
 
 `fail-on-findings` is honest and unusable on day one. A real repository has hundreds of
@@ -325,6 +379,9 @@ jobs:
 | `fail-on-findings` | `false` | Fail if anything vulnerable is found at all. Honest but unusable on day one; prefer `fail-on-increase`. |
 | `seal` | `false` | Preview, not yet usable. See below. |
 | `profile` | — | National profiles to evaluate against, comma-separated or `all`: `nist-ir-8547`, `cnsa2`, `bsi`, `anssi`, `asd-ism`, `ncsc`, `cccs`. Empty leaves every output exactly as in v1.3.0. See [National profiles](#national-profiles-one-scan-every-national-guide). |
+| `calendar` | `false` | Add the dated deprecation calendar (NIST IR 8547, EO 14412, CNSA 2.0), years counted from the scan date. See [Deprecation calendar](#deprecation-calendar-dates-as-data-years-counted-from-the-scan). |
+| `calendar-as-of` | — | With `calendar`: count from this date (YYYY-MM-DD) instead of the scan date. |
+| `advisory` | — | Map the scan onto an advisory item by item: `nsa-immediate-actions`. |
 | `token` | job token | Used only for the SARIF upload and the pull-request comment. |
 
 ### Outputs
@@ -338,6 +395,7 @@ jobs:
 | `decreased` | Families that went down. |
 | `truncated` | `true` when the scan could not read everything, so a clean result must not be read as clean. |
 | `profile-conflicts` | Only with two or more profiles: how many detected algorithms (plus hybrid postures) the selected guides judge differently. |
+| `calendar-earliest-days` | Only with `calendar`: days to the earliest calendar date that applies to a family found in code. Negative once passed. |
 | `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
 
 ### It never counts itself
