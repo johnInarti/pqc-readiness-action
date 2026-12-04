@@ -280,6 +280,10 @@ with an ECDSA P-256 key (`namedCurve` `prime256v1`):
   `fractalai:policy_read_on` and `fractalai:cannot_know`; in SARIF as rule
   `pqc/chrome-p256-ca-key` at level `note` with no security severity; and in the
   `p256-ca-certificates` output.
+- **Self-signed certificate not marked as a CA** (a v1 certificate, or one with keyUsage
+  `keyCertSign` but no basicConstraints): listed separately, never as "not affected". Nothing in the
+  file says it is not a trust anchor, so the scan says: not marked as a CA; if used as a trust anchor
+  it may be in scope. No SARIF result, no change to `p256-ca-certificates`.
 - **Leaf certificate**: an **informational note** quoting *"Subscriber keys are not affected at
   this time"*. Listed because the same post says the restriction could later extend to subscriber
   certificates. No SARIF result.
@@ -289,13 +293,35 @@ ever served in a TLS chain that leads to a root of the Chrome Root Store cannot 
 repository scan; a private, test or mTLS-only CA is outside the policy as written. Every output
 says so. A CA in test material or documentation is listed in the CBOM and the report and raises no
 SARIF note. The advisory never changes `findings`, the badge, the baseline or a gate. A repository
-without certificates gets exactly the same output as before. Quotes and verification:
+without certificates gets exactly the same output as before, including one whose only "certificate"
+is a PEM template or stub in code (fewer than 128 base64 characters between the markers, in a file
+that is not `.pem`, `.crt`, `.cer` or `.der`) or whose only `.der` files are keys or CRLs
+(a `.der` not shaped like a certificate is neither a certificate nor a scanned file).
+
+Certificate names come from the scanned repository and are treated as hostile: control characters
+are replaced in the log, names are shown as code spans in Markdown (no link, image, HTML or heading
+can render) and cut at 200 characters, and tables list at most 50 certificates with the rest
+counted; the CBOM keeps every certificate and its full name. A certificate whose validity dates
+cannot be read gets no date in the CBOM, rather than an invented one. Quotes and verification:
 [`FUENTES-CHROME-P256-2026-12.md`](FUENTES-CHROME-P256-2026-12.md).
 
-Not covered: PKCS#7 (`.p7b`) and PKCS#12 bundles, `TRUSTED CERTIFICATE` blocks, files with no
-certificate extension that are not otherwise scanned, and v1 certificates without basicConstraints,
-which are listed as "not marked as a CA" rather than as CAs. Blocks that cannot be parsed are
-counted and reported, never guessed.
+What counts as "could not be parsed": a block between `BEGIN`/`END CERTIFICATE` markers whose
+content is not base64 or is not an X.509 certificate, in a certificate file (`.pem`, `.crt`,
+`.cer`), or anywhere else when it carries at least 128 base64 characters; a `BEGIN` with no `END`
+in a certificate file; and a binary `.der`, `.cer` or `.crt` shaped like a certificate that
+`node:crypto` cannot read. Those are counted and reported, never guessed. A PEM written as
+adjacent string literals (`"..." + "..."`, Python or C implicit concatenation, a JSON string with
+`\/`) is joined and parsed. At most 5 000 blocks are read per file, and the scan deadline is
+checked inside the file; either limit is reported as truncated coverage.
+
+Not covered, and not reported as unparsed (the scan cannot see them): PKCS#7 (`.p7b`, `BEGIN
+PKCS7`) and PKCS#12 bundles; `TRUSTED CERTIFICATE` and `X509 CERTIFICATE` blocks; a PEM that is
+itself base64-encoded again (a Kubernetes `Secret` `data:` field) or compressed; a PEM built at
+run time from pieces, or with lowercase markers; DER in a `.pem` file (reported as not UTF-8 text);
+and files whose extension the scan does not read (`.cert`, `.bundle`, `.tpl`, `.env`, `.html`).
+A CA is recognised only by basicConstraints `cA=TRUE`: a self-signed certificate without it is
+listed as possibly in scope (above), and a NOT self-signed certificate without it (an intermediate
+that relies on keyUsage alone) is listed as a leaf.
 
 ## The ratchet: the gate you can actually switch on
 
@@ -323,8 +349,12 @@ The comparison is **per algorithm family, not per total**, on purpose: removing 
 sites and adding one key-agreement site lowers the total and raises your real exposure. A single
 number hides exactly the change that matters.
 
-Two deliberate refusals. Asking for `fail-on-increase` with no baseline **fails the job** instead
-of passing green, because a gate that silently protects nothing is worse than no gate. And
+Three deliberate refusals. Asking for `fail-on-increase` with no baseline **fails the job** (exit 2)
+instead of passing green, because a gate that silently protects nothing is worse than no gate. An
+**incomplete** scan (the deadline, the 20 000-file cap or the 512 MiB budget reached) also fails
+the gate with exit 2, even when nothing went up in what was read: the part that was not read could
+hold exactly the increase, and one slow file was enough to push a scan past its deadline. Raise
+`PQC_TIMEOUT_MS` or narrow `path`. And
 `write-baseline` is never automatic: overwriting the file forgives every regression since it was
 written, so that has to be somebody's decision.
 

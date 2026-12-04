@@ -22,19 +22,34 @@ every certificate with an ECDSA P-256 key:
   what the scan cannot know), in SARIF (new rule `pqc/chrome-p256-ca-key`, level `note`, only
   outside test material and documentation), in the log, the job summary and the new
   `p256-ca-certificates` output.
+- **Self-signed certificates not marked as a CA** (v1, or keyUsage-only): listed apart, never as
+  "not affected": not marked as a CA; if used as a trust anchor it may be in scope.
 - **Leaf certificates**: informational only, quoting *"Subscriber keys are not affected at this
   time."*
 
 No output says that Chrome will block the user's site: whether a certificate in a repository is
 served in a Chrome-trusted TLS chain cannot be known from a repository scan, and each output says
 so. The advisory never changes `findings`, the badge, the baseline or a gate. A repository without
-certificates produces the same bytes as before (`certificates.mjs` is not even imported), and the
+certificates produces the same bytes as before (also with a PEM stub or template in code, or a key
+or CRL in a `.der`), and the
 frozen v1.3.0 and v1.4.0 golden outputs still match. Quotes and how they were checked:
 `FUENTES-CHROME-P256-2026-12.md`. The suite generates its test certificates at run time
 (`test/x509.mjs`, fresh keys, made-up names); no certificate material is committed.
 
-One side effect: `.der` files are now opened (to try them as certificates). A `.der` that is not a
-certificate is counted as unparseable in the certificate section, not as unread coverage.
+`.der` files are now opened, to see whether they are shaped like a certificate. One that is not (a
+key, a CRL) is neither counted as a scanned file nor as an unparseable certificate.
+
+Hardened after a red-team pass on 2026-12-04 (each case is now a test): a certificate with an empty
+subject crashed the scan with no output; a validity date that does not exist (month 13) crashed it
+on Node 20/22 and produced a random date on newer Node (now omitted, never invented); a BEGIN
+without END made PEM scanning quadratic (2 MB in 57 s; now linear, at most 5 000 blocks per file,
+deadline checked inside the file); certificate names could forge log lines and Markdown (now
+sanitised, code spans, 200 characters, 50 rows per table); a self-signed P-256 certificate without
+basicConstraints was called "not affected".
+
+**Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
+byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the
+scan past its deadline and the gate passed on what it had read.
 
 ---
 

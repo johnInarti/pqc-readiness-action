@@ -425,7 +425,7 @@ const MAX_LOCATIONS = 200;
  * apoyará en una cobertura que nunca existió.
  */
 const skipped = { fileCap: false, depthCap: 0, tooBig: 0, unreadable: 0, skippedDirs: new Set(),
-  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0 };
+  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, nonCertDer: 0, pemCap: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0 };
 
 /** Rutas que este propio pase escribe. Se saltan siempre, pase lo que pase. */
 const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OUT].filter(Boolean).map((x) => path.resolve(x)));
@@ -493,23 +493,37 @@ const review = new Map();     // id -> {def,name,hits:[],code,comment,doc,test,n
 const profileCounts = {};     // solo con perfiles: conjuntos de parametros post-cuanticos, en codigo
 /**
  * Certificados X.509 del repositorio (politica del Chrome Root Program sobre claves P-256 de CA,
- * 2026-12-03). El modulo solo se importa cuando aparece un certificado: un repositorio sin ellos
- * produce exactamente los mismos bytes que antes.
+ * 2026-12-03). El modulo se importa cuando un archivo PUEDE tener un certificado (un marcador PEM,
+ * o un binario con extension de certificado que empieza como DER); importarlo no cambia ninguna
+ * salida. CERTS solo nace cuando un bloque se lee como X.509, o cuando uno con forma de
+ * certificado no se puede leer: un repositorio sin certificados (o con solo una plantilla PEM en
+ * el codigo, o con solo claves .der) produce exactamente los mismos bytes que antes.
  */
-let CERTS = null;             // { mod, map: fingerprint -> {info, role, format, locations}, stats }
-async function certMod() {
-  if (CERTS) return CERTS;
+let CERT_MOD = null;
+async function certModule() {
+  if (CERT_MOD) return CERT_MOD;
   const mod = await import('./certificates.mjs');
   const errs = mod.validatePolicy(mod.CHROME_P256_POLICY);
   if (errs.length) { console.error(`  certificates: the Chrome P-256 policy failed validation: ${errs.join('; ')}`); process.exit(2); }
-  CERTS = { mod, map: new Map(), stats: { parsed: 0, distinct: 0, unparsed: 0 } };
-  return CERTS;
+  CERT_MOD = mod;
+  return mod;
 }
+let CERTS = null;             // { mod, map: fingerprint -> {info, role, format, locations}, stats }
+const certState = (mod) => (CERTS ||= { mod, map: new Map(), stats: { parsed: 0, distinct: 0, unparsed: 0 }, seen: new Map() });
+/** Un certificado malformado es «no se pudo leer», nunca un fallo del pase entero. */
 function recordCert(C, der, where) {
-  const info = C.mod.inspect(der);
+  let info = null;
+  try {
+    // El mismo DER repetido (un bundle con mil copias) se analiza una vez: verificar la firma
+    // de cada copia costaba 18 s en un archivo de 2 MB.
+    const h = crypto.createHash('sha256').update(der).digest('hex');
+    if (C.seen.has(h)) info = C.seen.get(h);
+    else { info = C.mod.inspect(der); C.seen.set(h, info); }
+  } catch { info = null; }
   if (!info) { C.stats.unparsed++; return false; }
   C.stats.parsed++;
-  const role = C.mod.classify(info);
+  let role = null;
+  try { role = C.mod.classify(info); } catch { C.stats.parsed--; C.stats.unparsed++; return false; }
   if (!C.map.has(info.fingerprint256)) { C.map.set(info.fingerprint256, { info, role, format: where.format, locations: [] }); C.stats.distinct++; }
   const e = C.map.get(info.fingerprint256);
   if (e.locations.length < MAX_LOCATIONS) e.locations.push({ file: where.file, line: where.line, context: where.context });
@@ -535,20 +549,25 @@ for (const f of files) {
     // convierte en "c\0o\0n\0s\0t\0", así que ninguna expresión casa nunca: el peor de los
     // casos, porque la lectura TRIUNFA y entonces el informe afirma haber cubierto el archivo.
     const buf = fs.readFileSync(f);
+    // Un certificado DER es binario por definicion, pero no siempre lleva un byte NUL en sus
+    // primeros 8 KiB (un nombre largo lo empuja mas alla): con extension de certificado y forma
+    // de certificado X.509 se intenta como DER ANTES de decidir si es texto. Un .der que no tiene
+    // esa forma (una clave, una CRL) no es un certificado: no se cuenta ni como archivo leido,
+    // como antes de esta version, que ni siquiera abria los .der.
+    const ext0 = path.extname(f).toLowerCase();
+    if (CERT_DER_EXT.has(ext0) && buf[0] === 0x30) {
+      const mod = await certModule();
+      if (mod.looksLikeCertificate(buf)) {
+        const rel0 = (path.relative(ROOT, f) || path.basename(f)).split(path.sep).join('/');
+        recordCert(certState(mod), buf, { file: rel0, line: 1, format: 'der', context: TEST_PATH.test(rel0) ? 'test' : 'repo' });
+        totalBytes += buf.length;
+        continue;
+      }
+    }
+    if (ext0 === '.der') { skipped.nonCertDer++; continue; }
     if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) text = buf.toString('utf16le');
     else if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) { buf.swap16(); text = buf.toString('utf16le'); }
-    else if (buf.subarray(0, 8192).includes(0)) {
-      // Un certificado DER es binario por definicion. Se intenta leer como X.509 antes de darlo
-      // por no legible; un `.der` que no lo es se cuenta aparte (antes ni siquiera se abria).
-      const ext0 = path.extname(f).toLowerCase();
-      if (CERT_DER_EXT.has(ext0) && buf[0] === 0x30) {
-        const C = await certMod();
-        const rel0 = (path.relative(ROOT, f) || path.basename(f)).split(path.sep).join('/');
-        if (recordCert(C, buf, { file: rel0, line: 1, format: 'der', context: TEST_PATH.test(rel0) ? 'test' : 'repo' })) { totalBytes += buf.length; continue; }
-        if (ext0 === '.der') continue;
-      } else if (ext0 === '.der') { (await certMod()).stats.unparsed++; continue; }
-      skipped.notUtf8++; continue;
-    }
+    else if (buf.subarray(0, 8192).includes(0)) { skipped.notUtf8++; continue; }
     else text = buf.toString('utf8');
     totalBytes += buf.length;
   } catch { skipped.unreadable++; continue; }
@@ -570,14 +589,19 @@ for (const f of files) {
   const lines = text.split('\n');
 
   if (text.includes('-----BEGIN CERTIFICATE-----')) {
-    const C = await certMod();
+    const mod = await certModule();
     const context = isDoc ? 'doc' : isTestPath ? 'test' : 'repo';
-    for (const b of C.mod.pemBlocks(text)) {
-      if (b.der) recordCert(C, b.der, { file: rel, line: b.line, format: 'pem', context });
-      // Entre los marcadores no hay base64: en un archivo de certificado es un bloque roto y se
-      // cuenta; en codigo fuente es codigo que ARMA un PEM (una plantilla), no un certificado.
-      else if (CERT_DER_EXT.has(ext) || ext === '.pem') C.stats.unparsed++;
+    const certFile = CERT_DER_EXT.has(ext) || ext === '.pem';
+    // Lineal y con plazo: el plazo global se comprueba tambien DENTRO del archivo.
+    const r = mod.pemBlocks(text, { certFile, deadline: startedAt + DEADLINE_MS });
+    for (const b of r.blocks) {
+      if (!b.real) continue;   // plantilla o esbozo en codigo fuente: no es un certificado
+      if (b.der) recordCert(certState(mod), b.der, { file: rel, line: b.line, format: 'pem', context });
+      else certState(mod).stats.unparsed++;   // base64 invalido entre los marcadores: contado, no adivinado
     }
+    if (r.dangling && certFile) certState(mod).stats.unparsed++;
+    if (r.capped) skipped.pemCap++;
+    if (r.deadlineHit) { skipped.deadline = true; break; }
   }
 
   for (let i = 0; i < lines.length; i++) {
@@ -707,11 +731,15 @@ const assetBase = (def) => ({
   ...(def.oid ? { oid: def.oid } : {}),
 });
 
+/** Archivos leidos. Un .der que no es un certificado (una clave, una CRL) no cuenta: esta version
+ *  lo abre solo para mirar si es un certificado, y las anteriores ni lo abrian. */
+const filesScanned = files.length - skipped.nonCertDer;
 const truncationNotes = [];
 if (skipped.fileCap) truncationNotes.push(`the ${MAX_FILES}-file cap was reached, so the scan is INCOMPLETE`);
 if (skipped.depthCap) truncationNotes.push(`${skipped.depthCap} directory branch(es) deeper than ${MAX_DEPTH} levels were not entered`);
 if (skipped.tooBig) truncationNotes.push(`${skipped.tooBig} file(s) over ${MAX_BYTES} bytes were skipped`);
 if (skipped.longLines) truncationNotes.push(`${skipped.longLines} line(s) over ${MAX_LINE} characters were not matched`);
+if (skipped.pemCap) truncationNotes.push(`${skipped.pemCap} file(s) held more than ${CERT_MOD ? CERT_MOD.MAX_PEM_BLOCKS : ''} certificate blocks; only the first ones were read`);
 if (skipped.notUtf8) truncationNotes.push(`${skipped.notUtf8} file(s) were not UTF-8 text and were not matched`);
 /**
  * Dos listas, y la diferencia importa.
@@ -750,7 +778,7 @@ const cbom = {
     properties: [
       { name: 'fractalai:scope', value: 'Static scan of manifests and source for quantum-vulnerable primitives. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. NOT a compliance certification.' },
       { name: 'fractalai:deadline', value: 'NIST IR 8547: RSA/ECDSA/ECDH/DH/DSA deprecated after 2030, disallowed after 2035.' },
-      { name: 'fractalai:files_scanned', value: String(files.length) },
+      { name: 'fractalai:files_scanned', value: String(filesScanned) },
       { name: 'fractalai:occurrences_total', value: String(totalHits) },
       // La cobertura va DENTRO del documento. Quien reciba este archivo sin ver el log de CI debe
       // poder saber qué quedó fuera; si no, lo leerá como un barrido completo.
@@ -1002,7 +1030,7 @@ function buildReport() {
 
   L.push('# Post-quantum readiness inventory', '');
   L.push(`Generated ${now} by [PQC Readiness Scan](https://github.com/johnInarti/pqc-readiness-action) ${TOOL_VERSION}.`, '');
-  L.push(`**${files.length} files read. ${totalHits} occurrence(s) of quantum-vulnerable cryptography in code, across ${codeFamilies} algorithm family(ies).**`, '');
+  L.push(`**${filesScanned} files read. ${totalHits} occurrence(s) of quantum-vulnerable cryptography in code, across ${codeFamilies} algorithm family(ies).**`, '');
 
   L.push('## What this is, and what it is not', '');
   L.push('This is a **static scan** of manifests and source text. It is evidence to start a migration from.', '');
@@ -1171,7 +1199,7 @@ if (WRITE_BASELINE && BASELINE_PATH) {
     created_at: now,
     note: 'Frozen counts per algorithm family, for the ratchet. Regenerate deliberately: overwriting this file forgives every regression since it was written.',
     counts: currentCounts(),
-    files_scanned: files.length,
+    files_scanned: filesScanned,
     coverage_limits: coverageNotes,
   }, null, 2) + '\n');
 }
@@ -1276,7 +1304,7 @@ const grn = (s) => `\x1b[32m${s}\x1b[0m`;
 const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 console.log('');
 console.log('  PQC Readiness Scan — quantum-vulnerable cryptography in this repository');
-console.log(dim(`  ${files.length} files scanned · CycloneDX CBOM written to ${clean(OUT_LABEL)}`));
+console.log(dim(`  ${filesScanned} files scanned · CycloneDX CBOM written to ${clean(OUT_LABEL)}`));
 console.log('');
 // La exclusion deliberada se dice en voz BAJA, pero se dice. Al separarla de la alarma deje de
 // imprimirse del todo, y entonces alguien que commitea su CBOM no tendria forma de saber por que no
@@ -1490,7 +1518,7 @@ if (sum) {
   fs.appendFileSync(sum, [
     '## PQC Readiness Scan',
     '',
-    `${files.length} files scanned. **${codeFamilies} quantum-vulnerable algorithm families, ${totalHits} occurrences in code.**`,
+    `${filesScanned} files scanned. **${codeFamilies} quantum-vulnerable algorithm families, ${totalHits} occurrences in code.**`,
     ...(baselineReport ? ['', '### Against the baseline', '',
       ...(baselineReport.worse.length || baselineReport.better.length
         ? ['| Algorithm | Baseline | Now | Change |', '|---|---:|---:|---|',
@@ -1535,6 +1563,19 @@ if (FAIL_ON_INCREASE && !baselineReport) {
   // siempre y el equipo creeria tener una proteccion que no existe.
   console.log(red('  fail-on-increase was requested but there is no baseline to compare against.'));
   console.log(dim('  Create one with write-baseline: true and commit the file, then this gate becomes real.'));
+  process.exit(2);
+}
+/**
+ * Un pase INCOMPLETO no puede aprobar la puerta. Con el plazo, el tope de archivos o el tope de
+ * bytes alcanzados, lo no leido puede tener justo lo que subio: comparar contra la linea base daba
+ * «sin cambios» y la puerta se ponia verde, y bastaba un archivo lento para saltarsela. Igual que
+ * sin linea base: salida 2, no un verde que no se gano.
+ */
+const INCOMPLETE = skipped.deadline || skipped.byteBudget || skipped.fileCap;
+if (FAIL_ON_INCREASE && INCOMPLETE) {
+  console.log(red('  fail-on-increase: this scan is INCOMPLETE (see the truncation above), so it cannot show that nothing went up.'));
+  console.log(dim('  Raise PQC_TIMEOUT_MS or narrow the path, then run it again.'));
+  if (process.env.GITHUB_ACTIONS) console.log(`::error title=PQC scan incomplete::fail-on-increase cannot pass on a truncated scan: ${truncationNotes.filter((n) => /INCOMPLETE/.test(n)).join('; ')}`);
   process.exit(2);
 }
 if (FAIL && totalHits > 0) process.exit(1);

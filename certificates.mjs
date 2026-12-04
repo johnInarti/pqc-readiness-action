@@ -2,8 +2,12 @@
  * X.509 certificates committed in the repository, and the Chrome Root Program policy on CA
  * certificates with an ECDSA P-256 key (announced on the CCADB public list on 2026-12-03).
  *
- * Imported by scan.mjs ONLY when a scanned file contains a certificate (a PEM block, or a binary
- * .der/.cer/.crt file). A repository without certificates never loads it, so its outputs are the
+ * Imported by scan.mjs lazily, the first time a scanned file MAY hold a certificate: a text file with
+ * a "-----BEGIN CERTIFICATE-----" marker, or a binary file with a certificate extension (.der, .cer,
+ * .crt) that starts like DER. Importing it changes no output by itself: the certificate section,
+ * CBOM property and step output appear only when a block parses as X.509, or when a block that is
+ * shaped like a certificate cannot be parsed (counted, never guessed). A repository whose only
+ * "certificates" are a short PEM stub in code, or whose only .der files are keys or CRLs, gets the
  * same bytes as before.
  *
  * What it does: parses every certificate with node:crypto X509Certificate (no dependency), and
@@ -88,25 +92,131 @@ export function validatePolicy(p) {
   return errs;
 }
 
+/** Blocks per file at most. A 2 MB bundle of a 300-byte certificate holds about 7 000. */
+export const MAX_PEM_BLOCKS = 5000;
 /**
- * PEM blocks in a text, with the 1-based line of each BEGIN marker. Tolerates PEM written inside a
- * string literal with "\n" escapes; anything else between the markers that is not base64 makes the
- * block unparseable, and it is counted as such rather than guessed at.
+ * Below this many base64 characters between the markers, a block in source code (not in a
+ * certificate file) is code that BUILDS a PEM ("-----BEGIN CERTIFICATE-----\n" + b64 + ...), a
+ * stub or a test placeholder, and is not counted. The smallest real certificate is about 250 bytes,
+ * over 330 base64 characters.
  */
-export function pemBlocks(text) {
-  const out = [];
-  const re = /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g;
-  let m;
-  while ((m = re.exec(text))) {
-    const line = text.slice(0, m.index).split('\n').length;
-    const body = m[1].replace(/\\r|\\n/g, '').replace(/\s+/g, '');
-    out.push({ line, der: /^[A-Za-z0-9+/]+={0,2}$/.test(body) ? Buffer.from(body, 'base64') : null });
+export const MIN_SOURCE_B64 = 128;
+const PEM_B = '-----BEGIN CERTIFICATE-----';
+const PEM_E = '-----END CERTIFICATE-----';
+const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * PEM blocks in a text, with the 1-based line of each BEGIN marker.
+ *
+ * Linear: one indexOf scan, lines counted incrementally. (A lazy regex rescanned to the end of the
+ * file for every BEGIN without an END: 57 s for a 2 MB file.) A BEGIN with no END after it ends the
+ * scan, and is reported as `dangling`. Stops at `max` blocks (`capped`) and at the `deadline`
+ * timestamp (`deadlineHit`); both are reported by the caller as truncated coverage.
+ *
+ * Each block: { line, der, real }.
+ *   - der: the DER bytes, when the text between the markers is base64 once line breaks, "\n"
+ *     escapes and (as a second try) string-literal concatenation ("..." + "...", "..." "...",
+ *     "...", "...") and backslash-escaped slashes are removed; otherwise null.
+ *   - real: whether the block should be counted as an unparseable certificate if it does not parse.
+ *     In a certificate file (`certFile`) every block is real. In any other file a block is real
+ *     only with at least MIN_SOURCE_B64 base64 characters: below that it is a template or a stub.
+ */
+export function pemBlocks(text, { certFile = false, max = MAX_PEM_BLOCKS, deadline = 0 } = {}) {
+  const blocks = [];
+  let pos = 0; let line = 1; let counted = 0; let dangling = false; let capped = false; let deadlineHit = false;
+  for (;;) {
+    const b = text.indexOf(PEM_B, pos);
+    if (b < 0) break;
+    const e = text.indexOf(PEM_E, b + PEM_B.length);
+    if (e < 0) { dangling = true; break; }        // no END after this BEGIN, so none after any later one
+    if (blocks.length >= max) { capped = true; break; }
+    if (deadline && Date.now() > deadline) { deadlineHit = true; break; }
+    const nb = text.lastIndexOf(PEM_B, e);          // the innermost BEGIN before this END
+    for (let i = text.indexOf('\n', counted); i !== -1 && i < nb; i = text.indexOf('\n', i + 1)) line++;
+    counted = nb;
+    const raw = text.slice(nb + PEM_B.length, e);
+    const plain = raw.replace(/\\r|\\n/g, '').replace(/\s+/g, '');
+    // Adjacent string literals: a closing quote, an optional + or comma, an opening quote. A bare
+    // '+' is a base64 character, so only the operator BETWEEN two quotes is removed.
+    const joined = raw.replace(/\\r|\\n/g, '').replace(/["'`]\s*[+,]?\s*["'`]/g, '').replace(/\\\//g, '/').replace(/\s+/g, '');
+    let der = null; let n = 0;
+    if (plain && B64.test(plain)) { der = Buffer.from(plain, 'base64'); n = plain.length; }
+    else if (joined && B64.test(joined) && joined.length >= MIN_SOURCE_B64) { der = Buffer.from(joined, 'base64'); n = joined.length; }
+    else { const runs = plain.match(/[A-Za-z0-9+/]{64,}/g) || []; n = runs.reduce((a, r) => a + r.length, 0); }
+    const real = certFile || n >= MIN_SOURCE_B64;
+    blocks.push({ line, der: real ? der : null, real });
+    pos = e + PEM_E.length;
   }
-  return out;
+  return { blocks, dangling, capped, deadlineHit };
 }
 
-/** Parses one DER certificate. Returns null when it is not one. */
+/**
+ * Whether a binary blob is SHAPED like an X.509 certificate, without parsing it: an outer SEQUENCE
+ * whose first element (tbsCertificate) is a SEQUENCE holding, after the optional [0] version, an
+ * INTEGER serial, an AlgorithmIdentifier, an issuer Name and a Validity SEQUENCE of two times. A
+ * PKCS#8 or PKCS#1 key (first element an INTEGER) and a CRL (its thisUpdate is a bare time, not a
+ * SEQUENCE) are not. Used only to decide whether an unparseable .der/.cer/.crt is counted.
+ */
+export function looksLikeCertificate(buf) {
+  const tlvAt = (o, lim) => {
+    if (o + 2 > lim) return null;
+    const tag = buf[o]; let l = buf[o + 1]; let h = 2;
+    if (l & 0x80) {
+      const k = l & 0x7f; if (k < 1 || k > 4 || o + 2 + k > lim) return null;
+      l = 0; for (let i = 0; i < k; i++) l = l * 256 + buf[o + 2 + i]; h = 2 + k;
+    }
+    if (o + h + l > lim) return null;
+    return { tag, start: o + h, end: o + h + l };
+  };
+  try {
+    const outer = tlvAt(0, buf.length); if (!outer || outer.tag !== 0x30) return false;
+    const tbs = tlvAt(outer.start, outer.end); if (!tbs || tbs.tag !== 0x30) return false;
+    const kids = []; let o = tbs.start;
+    while (o < tbs.end && kids.length < 6) { const t = tlvAt(o, tbs.end); if (!t) break; kids.push(t); o = t.end; }
+    const k = kids[0] && kids[0].tag === 0xa0 ? kids.slice(1) : kids;
+    if (k.length < 4 || k[0].tag !== 0x02 || k[1].tag !== 0x30 || k[2].tag !== 0x30 || k[3].tag !== 0x30) return false;
+    const t0 = tlvAt(k[3].start, k[3].end);
+    return !!t0 && (t0.tag === 0x17 || t0.tag === 0x18);
+  } catch { return false; }
+}
+
+/**
+ * A validity time as an ISO string, or null. Parsed from the OpenSSL text form ("Jan  1 00:00:00
+ * 2026 GMT") with every field checked, because the two runtime paths both fail on a bad encoding:
+ * on Node 20/22 `new Date('Bad time value').toISOString()` throws a RangeError, and `validFromDate`
+ * (newer Node) returns an Invalid Date. A date the certificate does not encode is never invented.
+ */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function certTime(s) {
+  const m = /^([A-Z][a-z]{2}) {1,2}(\d{1,2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)? (\d{4}) GMT$/.exec(String(s || ''));
+  if (!m) return null;
+  const mo = MONTHS.indexOf(m[1]); const d = Number(m[2]); const hh = Number(m[3]); const mi = Number(m[4]); const ss = Number(m[5]); const y = Number(m[6]);
+  if (mo < 0 || d < 1 || d > 31 || hh > 23 || mi > 59 || ss > 60) return null;
+  const t = new Date(Date.UTC(y, mo, d, hh, mi, Math.min(ss, 59)));
+  if (Number.isNaN(t.getTime()) || t.getUTCFullYear() !== y || t.getUTCMonth() !== mo || t.getUTCDate() !== d) return null;
+  return t.toISOString();
+}
+
+/** Text from a certificate, for a log or a document: control characters (C0, C1, line and
+ *  paragraph separators, bidi overrides) replaced by "?", and at most `max` characters. */
+export const NAME_MAX = 200;
+export function cleanName(s, max = NAME_MAX) {
+  const c = String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '?');
+  return c.length > max ? `${c.slice(0, max)}…` : c;
+}
+/** The same text for a Markdown table cell or list item: a code span, so nothing in a certificate
+ *  name can render as a link, an image, HTML, emphasis, a heading or a mention, with the pipe
+ *  escaped so it cannot split the table. */
+export function mdName(s) {
+  const c = cleanName(s).replace(/`/g, "'").replace(/\|/g, '\\|');
+  return c.trim() ? `\`${c}\`` : '_(empty)_';
+}
+
+/** Parses one DER certificate. Returns null when it is not one; never throws. */
 export function inspect(der) {
+  try { return inspectUnsafe(der); } catch { return null; }
+}
+function inspectUnsafe(der) {
   if (!der || !der.length) return null;
   let x;
   try { x = new crypto.X509Certificate(der); } catch { return null; }
@@ -124,22 +234,28 @@ export function inspect(der) {
     fingerprint256: x.fingerprint256.replace(/:/g, '').toLowerCase(),
     ca: x.ca === true,
     keyType, curve, bits, selfSigned,
-    subject: x.subject.replace(/\n/g, ', '),
-    issuer: x.issuer.replace(/\n/g, ', '),
-    validFrom: x.validFromDate ? x.validFromDate.toISOString() : new Date(x.validFrom).toISOString(),
-    validTo: x.validToDate ? x.validToDate.toISOString() : new Date(x.validTo).toISOString(),
+    // An empty Name has no text form: node:crypto returns undefined, not ''.
+    subject: (x.subject ?? '').replace(/\n/g, ', '),
+    issuer: (x.issuer ?? '').replace(/\n/g, ', '),
+    validFrom: certTime(x.validFrom),
+    validTo: certTime(x.validTo),
   };
 }
 
-/** 'ca' for a CA certificate with an ECDSA P-256 key, 'leaf' for any other P-256 certificate. */
+/**
+ * 'ca' for a CA certificate with an ECDSA P-256 key; 'anchor' for a self-signed P-256 certificate
+ * that is not marked as a CA (a v1 root, or one with keyUsage keyCertSign but no basicConstraints):
+ * nothing in the file says it is not a trust anchor, so it is never called "not affected"; 'leaf'
+ * for any other P-256 certificate.
+ */
 export function classify(info) {
   if (!info || info.keyType !== 'ec' || info.curve !== P256) return null;
-  return info.ca ? 'ca' : 'leaf';
+  return info.ca ? 'ca' : info.selfSigned ? 'anchor' : 'leaf';
 }
 
 export const roleLabel = (info) => (info.ca
   ? (info.selfSigned ? 'CA, self-signed (root)' : 'CA, not self-signed (subordinate or cross-certificate)')
-  : (info.selfSigned ? 'not marked as a CA (no basicConstraints cA=TRUE), self-signed' : 'leaf (not a CA)'));
+  : (info.selfSigned ? 'not marked as a CA (no basicConstraints cA=TRUE), self-signed: if used as a trust anchor it may be in scope' : 'leaf (not a CA)'));
 const shortName = (info) => {
   const cn = /(?:^|, )CN=([^,]+)/.exec(info.subject);
   return cn ? cn[1] : info.subject || info.fingerprint256.slice(0, 16);
@@ -152,35 +268,52 @@ const shortName = (info) => {
 export function summarize(certs, stats) {
   const all = [...certs.values()];
   const ca = all.filter((c) => c.role === 'ca');
+  const anchor = all.filter((c) => c.role === 'anchor');
   const leaf = all.filter((c) => c.role === 'leaf');
-  return { ca, leaf, stats };
+  return { ca, anchor, leaf, stats };
 }
 
 const P = CHROME_P256_POLICY;
+/** Rows listed per table or list in Markdown; the CBOM always has all of them. */
+export const MD_MAX_ROWS = 50;
 const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
-const loc = (l) => `\`${l.file}:${l.line}\`${l.context === 'test' ? ' (test material)' : l.context === 'doc' ? ' (documentation)' : ''}`;
+const mdFile = (f) => cleanName(f, 300).replace(/`/g, "'").replace(/\|/g, '\\|');
+const loc = (l) => `\`${mdFile(l.file)}:${l.line}\`${l.context === 'test' ? ' (test material)' : l.context === 'doc' ? ' (documentation)' : ''}`;
+const locs = (c) => `${c.locations.slice(0, 5).map(loc).join(', ')}${c.locations.length > 5 ? `, … ${c.locations.length - 5} more` : ''}`;
+const day = (iso) => (iso ? iso.slice(0, 10) : 'unreadable');
+const more = (n) => (n > MD_MAX_ROWS ? [`… ${n - MD_MAX_ROWS} more, all listed in the CBOM.`, ''] : []);
 
 export function renderMarkdown(sum, { heading = '##' } = {}) {
   const { ca, leaf, stats } = sum;
+  const anchor = sum.anchor || [];
   const L = [];
   L.push(`${heading} Certificates with ECDSA P-256 keys (Chrome Root Program policy)`, '');
-  L.push(`${stats.parsed} X.509 certificate(s) parsed in this repository (${stats.distinct} distinct)${stats.unparsed ? `; ${stats.unparsed} certificate block(s) or .der file(s) could not be parsed and were not checked` : ''}. **${ca.length} CA certificate(s) and ${leaf.length} leaf certificate(s) have an ECDSA P-256 key.** This is an advisory: it changes no count, badge, baseline or gate.`, '');
+  const counts = anchor.length
+    ? `${ca.length} CA certificate(s), ${anchor.length} self-signed certificate(s) not marked as a CA, and ${leaf.length} leaf certificate(s) have an ECDSA P-256 key.`
+    : `${ca.length} CA certificate(s) and ${leaf.length} leaf certificate(s) have an ECDSA P-256 key.`;
+  L.push(`${stats.parsed} X.509 certificate(s) parsed in this repository (${stats.distinct} distinct)${stats.unparsed ? `; ${stats.unparsed} certificate block(s) or .der file(s) could not be parsed and were not checked` : ''}. **${counts}** This is an advisory: it changes no count, badge, baseline or gate.`, '');
   L.push(`What the policy states ([${esc(P.source.author)}, "${esc(P.source.title)}"](${P.source.url}), ${esc(P.source.where)}, posted ${P.source.posted_on}, read ${P.source.read_on}):`, '');
   L.push(`> "${P.quotes.scope}" "${P.quotes.version}" "${P.quotes.covers}" "${P.quotes.any_date}"`, '');
   L.push(`**What this scan cannot know.** ${P.cannot_know}`, '');
   if (ca.length) {
     L.push(`${heading}# CA certificates with a P-256 key`, '');
     L.push('| Certificate | Role | Valid until | SHA-256 fingerprint | Where |', '|---|---|---|---|---|');
-    for (const c of ca) L.push(`| ${esc(c.info.subject)} | ${esc(roleLabel(c.info))} | ${c.info.validTo.slice(0, 10)} | \`${c.info.fingerprint256.slice(0, 16)}…\` | ${c.locations.slice(0, 5).map(loc).join(', ')}${c.locations.length > 5 ? `, … ${c.locations.length - 5} more` : ''} |`);
-    L.push('');
+    for (const c of ca.slice(0, MD_MAX_ROWS)) L.push(`| ${mdName(c.info.subject)} | ${esc(roleLabel(c.info))} | ${day(c.info.validTo)} | \`${c.info.fingerprint256.slice(0, 16)}…\` | ${locs(c)} |`);
+    L.push('', ...more(ca.length));
     L.push(`If one of these is part of a chain your servers present to Chrome, the post asks operators to replace that chain before the date: "${P.quotes.operators}" For CA keys it recommends: "${P.quotes.ca_keys}" It also says: "${P.quotes.own_keys}"`, '');
     L.push(`The date may move: "${P.quotes.may_change}"`, '');
+  }
+  if (anchor.length) {
+    L.push(`${heading}# Self-signed certificates with a P-256 key, not marked as a CA`, '');
+    L.push(`These have no basicConstraints cA=TRUE (a v1 certificate, or a certificate that relies on keyUsage alone), so the scan does not call them CAs, and it does not call them "not affected" either: a self-signed certificate can be installed as a trust anchor, and if one of these is used as a root the policy's scope ("${P.quotes.covers}") may cover it.`, '');
+    for (const c of anchor.slice(0, MD_MAX_ROWS)) L.push(`- ${mdName(shortName(c.info))}, valid until ${day(c.info.validTo)}: ${locs(c)}`);
+    L.push('', ...more(anchor.length));
   }
   if (leaf.length) {
     L.push(`${heading}# Leaf certificates with a P-256 key (informational)`, '');
     L.push(`Not affected by this policy at this time, in the post's words: "${P.quotes.subscriber}" Listed so the inventory is complete, because the post also says the restriction could later extend to subscriber certificates.`, '');
-    for (const c of leaf) L.push(`- ${esc(shortName(c.info))} (${esc(roleLabel(c.info))}), valid until ${c.info.validTo.slice(0, 10)}: ${c.locations.slice(0, 5).map(loc).join(', ')}${c.locations.length > 5 ? `, … ${c.locations.length - 5} more` : ''}`);
-    L.push('');
+    for (const c of leaf.slice(0, MD_MAX_ROWS)) L.push(`- ${mdName(shortName(c.info))} (${esc(roleLabel(c.info))}), valid until ${day(c.info.validTo)}: ${locs(c)}`);
+    L.push('', ...more(leaf.length));
   }
   return L.join('\n') + '\n';
 }
@@ -189,7 +322,7 @@ const occurrences = (c) => c.locations.map((l) => ({ location: l.file, line: l.l
 
 /** One CycloneDX 1.6 cryptographic-asset component (assetType certificate) per distinct P-256 certificate. */
 export function cbomComponents(sum) {
-  return [...sum.ca, ...sum.leaf].map((c) => ({
+  return [...sum.ca, ...(sum.anchor || []), ...sum.leaf].map((c) => ({
     type: 'cryptographic-asset',
     'bom-ref': `crypto/certificate/${c.info.fingerprint256}`,
     name: shortName(c.info),
@@ -198,8 +331,9 @@ export function cbomComponents(sum) {
       certificateProperties: {
         subjectName: c.info.subject,
         issuerName: c.info.issuer,
-        notValidBefore: c.info.validFrom,
-        notValidAfter: c.info.validTo,
+        // A validity the certificate does not encode readably is left out, never invented.
+        ...(c.info.validFrom ? { notValidBefore: c.info.validFrom } : {}),
+        ...(c.info.validTo ? { notValidAfter: c.info.validTo } : {}),
         certificateFormat: 'X.509',
         certificateExtension: c.format,
       },
@@ -213,10 +347,13 @@ export function cbomComponents(sum) {
       { name: 'fractalai:counts_toward_findings', value: 'false' },
       { name: 'fractalai:policy', value: c.role === 'ca'
         ? `${P.source.author}, posted ${P.source.posted_on}: "${P.quotes.scope}" "${P.quotes.covers}"`
-        : `${P.source.author}, posted ${P.source.posted_on}: "${P.quotes.subscriber}"` },
+        : c.role === 'anchor'
+          ? `${P.source.author}, posted ${P.source.posted_on}: "${P.quotes.scope}" "${P.quotes.covers}" Not marked as a CA, but self-signed: if it is used as a trust anchor it may be in scope.`
+          : `${P.source.author}, posted ${P.source.posted_on}: "${P.quotes.subscriber}"` },
       { name: 'fractalai:policy_source', value: P.source.url },
       { name: 'fractalai:policy_read_on', value: P.source.read_on },
       ...(c.role === 'ca' ? [{ name: 'fractalai:policy_enforcement', value: `${P.enforcement.starts} (Chrome ${P.enforcement.chrome_version} and higher, as stated)` }] : []),
+      ...(!c.info.validFrom || !c.info.validTo ? [{ name: 'fractalai:validity_unreadable', value: 'node:crypto could not read the validity dates of this certificate; they are omitted, not guessed' }] : []),
       { name: 'fractalai:cannot_know', value: P.cannot_know },
       ...(c.locations.some((l) => l.context !== 'repo') ? [{ name: 'fractalai:locations_context',
         value: c.locations.map((l) => `${l.file}:${l.line}=${l.context}`).join(' ') }] : []),
@@ -227,7 +364,8 @@ export function cbomComponents(sum) {
 export function cbomMetadata(sum) {
   return [{ name: 'fractalai:certificates', value: JSON.stringify({
     parsed: sum.stats.parsed, distinct: sum.stats.distinct, unparsed: sum.stats.unparsed,
-    p256_ca: sum.ca.length, p256_leaf: sum.leaf.length, policy: P.source.url, posted_on: P.source.posted_on, read_on: P.source.read_on,
+    p256_ca: sum.ca.length, ...(sum.anchor && sum.anchor.length ? { p256_self_signed_not_ca: sum.anchor.length } : {}),
+    p256_leaf: sum.leaf.length, policy: P.source.url, posted_on: P.source.posted_on, read_on: P.source.read_on,
   }) }];
 }
 
@@ -262,7 +400,7 @@ export function sarifResults(sum) {
       results.push({
         ruleId: RULE_CA,
         level: 'note',
-        message: { text: `CA certificate "${c.info.subject}" has an ECDSA P-256 key. The Chrome Root Program states that from ${P.enforcement.starts} Chrome plans to block TLS server certificates chaining to a Chrome Root Store root through a P-256 CA certificate. Whether this certificate is served in such a chain cannot be known from a repository scan.` },
+        message: { text: `CA certificate "${cleanName(c.info.subject)}" has an ECDSA P-256 key. The Chrome Root Program states that from ${P.enforcement.starts} Chrome plans to block TLS server certificates chaining to a Chrome Root Store root through a P-256 CA certificate. Whether this certificate is served in such a chain cannot be known from a repository scan.` },
         locations: [{ physicalLocation: { artifactLocation: { uri: l.file, uriBaseId: 'SRCROOT' }, region: { startLine: l.line } } }],
         partialFingerprints: { pqcCertificate: crypto.createHash('sha256').update(`${RULE_CA} ${l.file} ${c.info.fingerprint256}`).digest('hex').slice(0, 32) },
       });
@@ -272,8 +410,14 @@ export function sarifResults(sum) {
 }
 
 export function logLines(sum) {
-  const L = [`  Certificates: ${sum.stats.parsed} parsed${sum.stats.unparsed ? `, ${sum.stats.unparsed} unparseable` : ''}; ${sum.ca.length} CA and ${sum.leaf.length} leaf certificate(s) with an ECDSA P-256 key (advisory, changes no count).`];
-  for (const c of sum.ca) L.push(`      CA ${c.info.subject} — ${c.locations.slice(0, 3).map((l) => `${l.file}:${l.line}`).join(', ')}`);
+  const anchor = sum.anchor || [];
+  const L = [`  Certificates: ${sum.stats.parsed} parsed${sum.stats.unparsed ? `, ${sum.stats.unparsed} unparseable` : ''}; ${sum.ca.length} CA${anchor.length ? `, ${anchor.length} self-signed not marked as a CA` : ''} and ${sum.leaf.length} leaf certificate(s) with an ECDSA P-256 key (advisory, changes no count).`];
+  // Names and paths come from the scanned repository: control characters are replaced, so a
+  // certificate cannot forge a workflow command, an ANSI colour or a line of this log.
+  const shown = sum.ca.slice(0, MD_MAX_ROWS);
+  for (const c of shown) L.push(`      CA ${cleanName(c.info.subject)} — ${c.locations.slice(0, 3).map((l) => `${cleanName(l.file, 300)}:${l.line}`).join(', ')}`);
+  if (sum.ca.length > shown.length) L.push(`      … ${sum.ca.length - shown.length} more CA certificate(s), all listed in the CBOM`);
+  if (anchor.length) L.push(`      ${anchor.length} self-signed P-256 certificate(s) are not marked as a CA; if one is used as a trust anchor it may be in scope.`);
   if (sum.ca.length) L.push(`      ${P.source.author} (${P.source.posted_on}) plans to block chains through P-256 CA keys from ${P.enforcement.starts}; whether these are served to Chrome is not knowable from the repository.`);
   return L;
 }

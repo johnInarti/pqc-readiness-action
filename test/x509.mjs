@@ -43,18 +43,30 @@ export function keyPair(spec) {
   return crypto.generateKeyPairSync('ec', { namedCurve: spec.curve });
 }
 
+/** A Name with one CN (any string, so a test can put hostile text in it), or the empty Name. */
+export const nameOf = (cn) => (cn === '' ? seq() : name(cn));
+/** A UTCTime with arbitrary content, to encode a date that does not exist. */
+export const rawUtc = (s) => tlv(0x17, Buffer.from(s, 'ascii'));
+/** keyUsage (critical) with keyCertSign and cRLSign only. */
+export const KU_CERTSIGN = seq(oid('2.5.29.15'), bool(true), octet(tlv(0x03, Buffer.from([1, 6]))));
+export { seq, oid };
+
 /**
  * Returns the DER of a certificate for `subjectKey`, issued (signed) by `issuerKey` under the
  * name `issuerCN`. With `ca: true` it carries basicConstraints cA=TRUE; with `ca: false` it
  * carries basicConstraints with cA absent (FALSE); with `ca: null` it has no extensions.
  */
 export function makeCert({ subjectCN, subjectKey, issuerCN = subjectCN, issuerKey = subjectKey, ca = false, serial = 1,
-  notBefore = new Date('2026-01-01T00:00:00Z'), notAfter = new Date('2036-01-01T00:00:00Z') }) {
+  notBefore = new Date('2026-01-01T00:00:00Z'), notAfter = new Date('2036-01-01T00:00:00Z'),
+  subjectName = null, issuerName = null, validity = null, v1 = false, extraExts = [] }) {
   const isEc = issuerKey.privateKey.asymmetricKeyType === 'ec';
   const sigAlg = isEc ? ECDSA_SHA256 : RSA_SHA256;
   const spki = subjectKey.publicKey.export({ type: 'spki', format: 'der' });
-  const exts = ca === null ? [] : [explicit(3, seq(seq(oid('2.5.29.19'), bool(true), octet(ca ? seq(bool(true)) : seq()))))];
-  const tbs = seq(explicit(0, int(2)), int(serial), sigAlg, name(issuerCN), seq(utc(notBefore), utc(notAfter)), name(subjectCN), spki, ...exts);
+  // subjectName / issuerName: a raw DER Name; validity: a raw DER Validity; v1: no version, no extensions.
+  const extList = [...(ca === null ? [] : [seq(oid('2.5.29.19'), bool(true), octet(ca ? seq(bool(true)) : seq()))]), ...extraExts];
+  const exts = extList.length && !v1 ? [explicit(3, seq(...extList))] : [];
+  const tbs = seq(...(v1 ? [] : [explicit(0, int(2))]), int(serial), sigAlg, issuerName || name(issuerCN),
+    validity || seq(utc(notBefore), utc(notAfter)), subjectName || name(subjectCN), spki, ...exts);
   const sig = crypto.sign('sha256', tbs, issuerKey.privateKey);
   return seq(tbs, sigAlg, bits(sig));
 }
