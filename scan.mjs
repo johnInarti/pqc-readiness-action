@@ -362,6 +362,9 @@ const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '
   '.sbt', '.gradle', '.groovy', '.sql', '.gemspec', '.podspec',
   '.pem', '.crt', '.cer', '.csr', '.key', '.pub']);
 const DOC_EXT = new Set(['.md', '.rst', '.adoc', '.txt']);
+/** Certificados binarios (DER). `.der` solo se abre para intentar leerlo como X.509; `.cer` y `.crt`
+ *  ya se leian como texto (PEM) y ahora, si son binarios, tambien se intentan como DER. */
+const CERT_DER_EXT = new Set(['.der', '.cer', '.crt']);
 const SKIP_DIR = new Set(['node_modules', '.git', 'target', 'dist', 'build', 'vendor', '.next', '__pycache__',
   '.venv', 'venv', 'coverage', '.cache', 'out']);
 const TEST_PATH = /(^|\/)(?:tests?|__tests__|spec|fixtures?|testdata|test[-_]?vectors?)(\/|$)/i;
@@ -450,7 +453,7 @@ function walk(dir, acc = [], depth = 0) {
       walk(p, acc, depth + 1);
     } else if (e.isFile()) {
       const ext = path.extname(e.name).toLowerCase();
-      if (MANIFEST_RE.test(e.name) || KEYFILE_RE.test(e.name) || CODE_EXT.has(ext) || DOC_EXT.has(ext)) acc.push(p);
+      if (MANIFEST_RE.test(e.name) || KEYFILE_RE.test(e.name) || CODE_EXT.has(ext) || DOC_EXT.has(ext) || CERT_DER_EXT.has(ext)) acc.push(p);
     }
     // Los enlaces simbólicos no son ni isDirectory() ni isFile(), así que caen aquí y se ignoran.
     // Es lo correcto: seguirlos permite bucles infinitos y salir del árbol que nos pidieron.
@@ -488,6 +491,30 @@ const found = new Map();      // id -> {def,name,why,hits:[],code,comment,test,n
 const resistant = new Map();  // id -> {def,name,count}
 const review = new Map();     // id -> {def,name,hits:[],code,comment,doc,test,negated,codeLines,truncated}
 const profileCounts = {};     // solo con perfiles: conjuntos de parametros post-cuanticos, en codigo
+/**
+ * Certificados X.509 del repositorio (politica del Chrome Root Program sobre claves P-256 de CA,
+ * 2026-12-03). El modulo solo se importa cuando aparece un certificado: un repositorio sin ellos
+ * produce exactamente los mismos bytes que antes.
+ */
+let CERTS = null;             // { mod, map: fingerprint -> {info, role, format, locations}, stats }
+async function certMod() {
+  if (CERTS) return CERTS;
+  const mod = await import('./certificates.mjs');
+  const errs = mod.validatePolicy(mod.CHROME_P256_POLICY);
+  if (errs.length) { console.error(`  certificates: the Chrome P-256 policy failed validation: ${errs.join('; ')}`); process.exit(2); }
+  CERTS = { mod, map: new Map(), stats: { parsed: 0, distinct: 0, unparsed: 0 } };
+  return CERTS;
+}
+function recordCert(C, der, where) {
+  const info = C.mod.inspect(der);
+  if (!info) { C.stats.unparsed++; return false; }
+  C.stats.parsed++;
+  const role = C.mod.classify(info);
+  if (!C.map.has(info.fingerprint256)) { C.map.set(info.fingerprint256, { info, role, format: where.format, locations: [] }); C.stats.distinct++; }
+  const e = C.map.get(info.fingerprint256);
+  if (e.locations.length < MAX_LOCATIONS) e.locations.push({ file: where.file, line: where.line, context: where.context });
+  return true;
+}
 
 for (const f of files) {
   if (Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
@@ -510,7 +537,18 @@ for (const f of files) {
     const buf = fs.readFileSync(f);
     if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) text = buf.toString('utf16le');
     else if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) { buf.swap16(); text = buf.toString('utf16le'); }
-    else if (buf.subarray(0, 8192).includes(0)) { skipped.notUtf8++; continue; }
+    else if (buf.subarray(0, 8192).includes(0)) {
+      // Un certificado DER es binario por definicion. Se intenta leer como X.509 antes de darlo
+      // por no legible; un `.der` que no lo es se cuenta aparte (antes ni siquiera se abria).
+      const ext0 = path.extname(f).toLowerCase();
+      if (CERT_DER_EXT.has(ext0) && buf[0] === 0x30) {
+        const C = await certMod();
+        const rel0 = (path.relative(ROOT, f) || path.basename(f)).split(path.sep).join('/');
+        if (recordCert(C, buf, { file: rel0, line: 1, format: 'der', context: TEST_PATH.test(rel0) ? 'test' : 'repo' })) { totalBytes += buf.length; continue; }
+        if (ext0 === '.der') continue;
+      } else if (ext0 === '.der') { (await certMod()).stats.unparsed++; continue; }
+      skipped.notUtf8++; continue;
+    }
     else text = buf.toString('utf8');
     totalBytes += buf.length;
   } catch { skipped.unreadable++; continue; }
@@ -530,6 +568,17 @@ for (const f of files) {
   const isDoc = DOC_EXT.has(ext);
   const isTestPath = TEST_PATH.test(rel);
   const lines = text.split('\n');
+
+  if (text.includes('-----BEGIN CERTIFICATE-----')) {
+    const C = await certMod();
+    const context = isDoc ? 'doc' : isTestPath ? 'test' : 'repo';
+    for (const b of C.mod.pemBlocks(text)) {
+      if (b.der) recordCert(C, b.der, { file: rel, line: b.line, format: 'pem', context });
+      // Entre los marcadores no hay base64: en un archivo de certificado es un bloque roto y se
+      // cuenta; en codigo fuente es codigo que ARMA un PEM (una plantilla), no un certificado.
+      else if (CERT_DER_EXT.has(ext) || ext === '.pem') C.stats.unparsed++;
+    }
+  }
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -620,6 +669,8 @@ if (CALENDAR) {
   for (const id of Object.keys(CALENDAR.mod.FAMILIES)) if (found.has(id) && codeOf(found.get(id)) > 0) detected[id] = codeOf(found.get(id));
   calendarEval = CALENDAR.mod.evaluate(CALENDAR.cal, detected, CALENDAR.mod.parseAsOf(CALENDAR_AS_OF_RAW, now));
 }
+/** Certificados con clave P-256: aviso, no hallazgo. null si el repositorio no tiene ninguno. */
+const certSum = CERTS ? CERTS.mod.summarize(CERTS.map, CERTS.stats) : null;
 /** Mapa de avisos: que evidencia de este escaneo existe, por identificador. */
 let advisoryEval = null;
 if (ADVISORIES) {
@@ -707,6 +758,7 @@ const cbom = {
       ...(profileEval ? PROFILES.mod.cbomProperties(profileEval) : []),
       ...(calendarEval ? CALENDAR.mod.cbomProperties(calendarEval) : []),
       ...(advisoryEval ? ADVISORIES.mod.cbomProperties(advisoryEval) : []),
+      ...(certSum ? CERTS.mod.cbomMetadata(certSum) : []),
     ],
   },
   components: [
@@ -779,6 +831,8 @@ const cbom = {
           value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count above is the real total.` }] : []),
       ],
     })),
+    // Certificados con clave ECDSA P-256 (CA: aviso de la politica de Chrome; hoja: informativo).
+    ...(certSum ? CERTS.mod.cbomComponents(certSum) : []),
   ],
 };
 
@@ -858,7 +912,10 @@ function buildSarif() {
     });
   }
 
-  const results = [];
+  const certResults = certSum ? CERTS.mod.sarifResults(certSum) : [];
+  if (certResults.length) rules.push(CERTS.mod.sarifRule());
+
+  const results = [...certResults];
   for (const e of advised) {
     for (const h of e.hits) {
       results.push({
@@ -1030,6 +1087,8 @@ function buildReport() {
       L.push('');
     }
   }
+
+  if (certSum) L.push(CERTS.mod.renderMarkdown(certSum));
 
   if (totalAside) {
     L.push('## Mentions deliberately not counted', '');
@@ -1301,6 +1360,7 @@ if (profileEval) {
 }
 if (calendarEval) { for (const l of CALENDAR.mod.logLines(calendarEval)) console.log(l); console.log(''); }
 if (advisoryEval) { for (const l of ADVISORIES.mod.logLines(advisoryEval)) console.log(l); console.log(''); }
+if (certSum) { for (const l of CERTS.mod.logLines(certSum)) console.log(dim(l)); console.log(''); }
 console.log(dim('  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.'));
 console.log(dim(SEAL
   ? '  This inventory is free and ran entirely in your runner. seal: true, so a redacted copy is sent next.'
@@ -1419,6 +1479,8 @@ if (gh) {
     ...(profileEval ? [`profile-conflicts=${profileEval.conflicts.length + profileEval.hybridConflicts.length}`] : []),
     // Solo con calendario: dias hasta la fecha mas temprana que aplica a algo detectado.
     ...(calendarEval ? [`calendar-earliest-days=${calendarEval.rows.length ? calendarEval.rows[0].rem.days : ''}`] : []),
+    // Solo si el repositorio tiene certificados: cuantos certificados de CA distintos llevan clave P-256.
+    ...(certSum ? [`p256-ca-certificates=${certSum.ca.length}`] : []),
   ];
   if (SARIF_OUT) { const d2 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex'); lines.push(`sarif<<${d2}`, SARIF_RAW, d2); }
   fs.appendFileSync(gh, lines.join('\n') + '\n');
@@ -1441,6 +1503,7 @@ if (sum) {
     ...(profileEval ? ['', PROFILES.mod.renderMarkdown(profileEval, { heading: '###' })] : []),
     ...(calendarEval ? ['', CALENDAR.mod.renderMarkdown(calendarEval, { heading: '###' })] : []),
     ...(advisoryEval ? ['', ADVISORIES.mod.renderMarkdown(advisoryEval, { heading: '###' })] : []),
+    ...(certSum ? ['', CERTS.mod.renderMarkdown(certSum, { heading: '###' })] : []),
     '',
     ...(codeFamilies ? ['| Algorithm | Occurrences | Lines | Why it matters |', '|---|---:|---:|---|',
       ...[...found.values()].filter((e) => codeOf(e) > 0).map((e) => `| ${e.name} | ${codeOf(e)} | ${e.codeLines} | ${e.why} |`)] : ['No vulnerable primitives matched in code (not a proof of absence).']),

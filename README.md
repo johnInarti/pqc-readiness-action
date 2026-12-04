@@ -47,6 +47,9 @@ push, for free.
 - Also reports what is **already quantum-resistant** (ML-DSA, ML-KEM, SLH-DSA, AES-256,
   SHA-2/3), so the inventory is not one-sided, and flags FN-DSA / Falcon as **under review**
   (an advisory that changes no count; see below).
+- Parses the **X.509 certificates committed in the repository** and flags CA certificates with an
+  ECDSA P-256 key, which the Chrome Root Program plans to block in chains to its root store from
+  15 March 2027 (an advisory that changes no count; see below).
 - Emits a **CycloneDX 1.6 CBOM** (Cryptographic Bill of Materials, ECMA-424) with
   `cryptographic-asset` components — the format regulators and SBOM tooling already read.
 - Writes a table to your GitHub job summary and exposes `findings` / `cbom` as outputs.
@@ -252,6 +255,48 @@ static scan, and why. Of the 32 items, 19 are not observable: servers, owners, m
 vendor engagement and live traffic detection are not in source text. That is said, not implied by
 silence. **Evidence for an item is not completion of the item.**
 
+## Certificates with ECDSA P-256 CA keys (Chrome Root Program, December 2026)
+
+*Unreleased.* On 3 December 2026 the Chrome Root Program posted
+[*"Chrome will soon block certificate chains that include P-256 CA keys"*](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o/m/F3coxh88BgAJ)
+on the CCADB public list (read on 4 December 2026). In its words:
+
+> "starting at 00:00:00 UTC on March 15, 2027, Chrome plans to block TLS server authentication
+> certificates that chain to a root in the Chrome Root Store if any CA certificate in the chain has
+> an ECDSA P-256 (secp256r1) key." "This covers roots and subordinate CAs (including
+> cross-certificates)." "Subscriber keys are not affected at this time."
+
+The scanner now parses every X.509 certificate committed in the repository, with
+`node:crypto` `X509Certificate` and no dependency: PEM blocks in any file it reads (`.pem`, `.crt`,
+`.cer`, chain files, CA bundles, a PEM pasted into source or documentation, including a string
+literal with `\n` escapes) and binary DER in `.der`, `.cer` and `.crt` files. For each certificate
+with an ECDSA P-256 key (`namedCurve` `prime256v1`):
+
+- **CA certificate** (basicConstraints `cA=TRUE`, root, subordinate or cross-certificate, expired
+  or not): an **advisory**, with the quote, the source URL and the dates. In the report; in the
+  CBOM as a `cryptographic-asset` component with `assetType: certificate` and
+  `certificateProperties` (subject, issuer, validity, format), plus `fractalai:status =
+  policy-advisory`, the SHA-256 fingerprint, the quote, `fractalai:policy_source`,
+  `fractalai:policy_read_on` and `fractalai:cannot_know`; in SARIF as rule
+  `pqc/chrome-p256-ca-key` at level `note` with no security severity; and in the
+  `p256-ca-certificates` output.
+- **Leaf certificate**: an **informational note** quoting *"Subscriber keys are not affected at
+  this time"*. Listed because the same post says the restriction could later extend to subscriber
+  certificates. No SARIF result.
+
+What it never says: that Chrome will block your site. Whether a certificate found in a repository is
+ever served in a TLS chain that leads to a root of the Chrome Root Store cannot be known from a
+repository scan; a private, test or mTLS-only CA is outside the policy as written. Every output
+says so. A CA in test material or documentation is listed in the CBOM and the report and raises no
+SARIF note. The advisory never changes `findings`, the badge, the baseline or a gate. A repository
+without certificates gets exactly the same output as before. Quotes and verification:
+[`FUENTES-CHROME-P256-2026-12.md`](FUENTES-CHROME-P256-2026-12.md).
+
+Not covered: PKCS#7 (`.p7b`) and PKCS#12 bundles, `TRUSTED CERTIFICATE` blocks, files with no
+certificate extension that are not otherwise scanned, and v1 certificates without basicConstraints,
+which are listed as "not marked as a CA" rather than as CAs. Blocks that cannot be parsed are
+counted and reported, never guessed.
+
 ## The ratchet: the gate you can actually switch on
 
 `fail-on-findings` is honest and unusable on day one. A real repository has hundreds of
@@ -397,6 +442,7 @@ jobs:
 | `profile-conflicts` | Only with two or more profiles: how many detected algorithms (plus hybrid postures) the selected guides judge differently. |
 | `calendar-earliest-days` | Only with `calendar`: days to the earliest calendar date that applies to a family found in code. Negative once passed. |
 | `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
+| `p256-ca-certificates` | Only when the repository contains X.509 certificates: distinct CA certificates with an ECDSA P-256 key (Chrome Root Program policy, advisory). Never part of `findings`. |
 
 ### It never counts itself
 

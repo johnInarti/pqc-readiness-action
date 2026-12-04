@@ -163,6 +163,9 @@ outputs:
   advisories:
     description: 'Number of post-quantum algorithm families found in code whose status is under review (today: FN-DSA / Falcon). An advisory only: it never adds to findings, the badge, the baseline or any gate.'
     value: ${{ steps.scan.outputs.advisories }}
+  p256-ca-certificates:
+    description: 'Only when the repository contains X.509 certificates: number of distinct CA certificates (basicConstraints cA=TRUE) with an ECDSA P-256 key, which the Chrome Root Program (2026-12-03) plans to block in chains to its root store from 2027-03-15. Whether a certificate is served in such a chain cannot be known from a repository scan. An advisory only: it never adds to findings, the badge, the baseline or any gate.'
+    value: ${{ steps.scan.outputs.p256-ca-certificates }}
 
 runs:
   using: 'composite'

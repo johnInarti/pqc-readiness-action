@@ -1110,7 +1110,7 @@ function actionCopy(name, editCal, editAdv) {
   const copy = path.join(WORK, name);
   fs.rmSync(copy, { recursive: true, force: true });
   for (const d of ['profiles', 'calendar', 'advisories']) fs.cpSync(path.join(ACTION, d), path.join(copy, d), { recursive: true });
-  for (const f of ['scan.mjs', 'profiles.mjs', 'calendar.mjs', 'advisories.mjs']) fs.copyFileSync(path.join(ACTION, f), path.join(copy, f));
+  for (const f of ['scan.mjs', 'profiles.mjs', 'calendar.mjs', 'advisories.mjs', 'certificates.mjs']) fs.copyFileSync(path.join(ACTION, f), path.join(copy, f));
   if (editCal) { const c = calData(); editCal(c); fs.writeFileSync(path.join(copy, 'calendar', 'deprecation-calendar.json'), JSON.stringify(c, null, 2)); }
   if (editAdv) { const a = advData(); editAdv(a); fs.writeFileSync(path.join(copy, 'advisories', 'nsa-immediate-actions.json'), JSON.stringify(a, null, 2)); }
   return path.join(copy, 'scan.mjs');
@@ -1343,6 +1343,172 @@ check('calendar and advisory reach the job summary and the step outputs', () => 
   assert(/^calendar-earliest-days=28$/m.test(fs.readFileSync(go, 'utf8')), 'calendar-earliest-days output missing or wrong');
   const s = fs.readFileSync(sum, 'utf8');
   assert(/### Deprecation calendar/.test(s) && /### NSA, Immediate Actions/.test(s), 'summary sections missing');
+});
+
+// ───────────────── X.509 certificates with ECDSA P-256 keys (Chrome Root Program, 2026-12-03) ─────────────────
+// Certificates are generated at test time (test/x509.mjs) from fresh keys and made-up names: no
+// certificate material is committed, and nothing here chains to a real CA.
+const CERT = await import(new URL('../certificates.mjs', import.meta.url).href);
+const X509 = await import(new URL('./x509.mjs', import.meta.url).href);
+const certKeys = {
+  rsa: X509.keyPair({ type: 'rsa', bits: 3072 }), p256a: X509.keyPair({ type: 'ec', curve: 'P-256' }),
+  p256b: X509.keyPair({ type: 'ec', curve: 'P-256' }), p384: X509.keyPair({ type: 'ec', curve: 'P-384' }),
+};
+const C_ROOT_RSA = X509.makeCert({ subjectCN: 'pqc-test root rsa', subjectKey: certKeys.rsa, ca: true });
+const C_INT_P256 = X509.makeCert({ subjectCN: 'pqc-test intermediate p256', subjectKey: certKeys.p256a, issuerCN: 'pqc-test root rsa', issuerKey: certKeys.rsa, ca: true, serial: 2 });
+const C_LEAF_P256 = X509.makeCert({ subjectCN: 'pqc-test leaf p256', subjectKey: certKeys.p256b, issuerCN: 'pqc-test intermediate p256', issuerKey: certKeys.p256a, ca: false, serial: 3 });
+const C_ROOT_P384 = X509.makeCert({ subjectCN: 'pqc-test root p384', subjectKey: certKeys.p384, ca: true });
+const C_ROOT_P256 = X509.makeCert({ subjectCN: 'pqc-test root p256', subjectKey: certKeys.p256a, ca: true, serial: 4 });
+const C_NOEXT_P256 = X509.makeCert({ subjectCN: 'pqc-test no-extensions p256', subjectKey: certKeys.p256b, ca: null, serial: 5 });
+const certComps = (doc) => doc.components.filter((c) => c.cryptoProperties && c.cryptoProperties.assetType === 'certificate');
+const cprop = (c, n) => (c.properties.find((p) => p.name === n) || {}).value;
+const chromeResults = (f) => JSON.parse(fs.readFileSync(path.join(WORK, f), 'utf8')).runs[0].results.filter((r) => r.ruleId === CERT.RULE_CA);
+
+check('the shipped Chrome P-256 policy validates, and every quote is verbatim in FUENTES-CHROME-P256-2026-12.md', () => {
+  const P = CERT.CHROME_P256_POLICY;
+  assert(CERT.validatePolicy(P).length === 0, CERT.validatePolicy(P).join('; '));
+  const norm = (s) => s.replace(/\s+/g, ' ');
+  const fuentes = norm(fs.readFileSync(path.join(ACTION, CERT.POLICY_SOURCE_FILE), 'utf8'));
+  for (const [k, q] of Object.entries(P.quotes)) assert(fuentes.includes(norm(q)), `quote ${k} is not in ${CERT.POLICY_SOURCE_FILE}`);
+  assert(fuentes.includes(P.source.url) && fuentes.includes(P.source.title), 'source URL or title missing from the sources file');
+  // Control: one changed word must be seen as not quoted.
+  assert(!fuentes.includes(norm(P.quotes.scope.replace('plans to block', 'will block'))), 'the quote check cannot tell a changed word');
+  assert(P.source.posted_on === '2026-12-03' && P.enforcement.starts === '2027-03-15T00:00:00Z' && P.enforcement.chrome_version === 164, 'dates or version changed');
+});
+
+check('sabotage: a policy without a quote, with an http source, a bad date, or a date or version its quote does not state, is refused', () => {
+  const mutate = (f) => { const p = JSON.parse(JSON.stringify(CERT.CHROME_P256_POLICY)); f(p); return CERT.validatePolicy(p); };
+  assert(mutate((p) => { delete p.quotes.subscriber; }).some((e) => /quotes\.subscriber: no verbatim quote/.test(e)), 'missing quote accepted');
+  assert(mutate((p) => { p.quotes.scope = '  '; }).some((e) => /quotes\.scope/.test(e)), 'blank quote accepted');
+  assert(mutate((p) => { p.source.url = 'http://groups.google.com/x'; }).some((e) => /https/.test(e)), 'plain-http source accepted');
+  assert(mutate((p) => { p.source.posted_on = '2026-02-30'; }).some((e) => /posted_on/.test(e)), 'impossible date accepted');
+  assert(mutate((p) => { delete p.source.read_on; }).some((e) => /read_on/.test(e)), 'missing read date accepted');
+  assert(mutate((p) => { p.enforcement.starts = '2027-02-15T00:00:00Z'; }).some((e) => /does not say "00:00:00 UTC on February 15, 2027"/.test(e)), 'an enforcement date its quote does not state was accepted');
+  assert(mutate((p) => { p.enforcement.chrome_version = 165; }).some((e) => /version 165 and higher/.test(e)), 'a Chrome version its quote does not state was accepted');
+  assert(mutate((p) => { delete p.cannot_know; }).some((e) => /cannot_know/.test(e)), 'a policy that does not state what the scan cannot know was accepted');
+});
+
+check('sabotage: the scanner refuses to run with an uncited Chrome policy when it meets a certificate, and writes nothing', () => {
+  const sc = actionCopy('cert-uncited');
+  const f = path.join(path.dirname(sc), 'certificates.mjs');
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/subscriber: 'Subscriber keys[^\n]*',\n/, "subscriber: '',\n"));
+  const d = fixture('cert-unc', { 'ca.pem': X509.toPem(C_INT_P256) });
+  const r = runWith(sc, [`--path=${d}`, '--output=cert-uncited.json']);
+  assert(r.code === 2 && /certificates: .*quotes\.subscriber: no verbatim quote/.test(r.out), `an uncited policy was used (exit ${r.code}) ${r.out.slice(0, 200)}`);
+  assert(!fs.existsSync(path.join(WORK, 'cert-uncited.json')), 'a CBOM was written with an uncited policy');
+});
+
+check('a P-256 CA in a PEM chain file and in a DER file: CBOM certificate component, SARIF note, report, log and step output', () => {
+  const d = fixture('cert-chain', {
+    'deploy/fullchain.pem': X509.toPem(C_LEAF_P256) + X509.toPem(C_INT_P256) + X509.toPem(C_ROOT_RSA),
+    'deploy/intermediate.der': C_INT_P256,
+  });
+  const go = path.join(WORK, 'cert-out.txt'), sum = path.join(WORK, 'cert-sum.md');
+  const r = run([`--path=${d}`, '--output=cert1.json', '--sarif=cert1.sarif', '--report=cert1.md'], { GITHUB_OUTPUT: go, GITHUB_STEP_SUMMARY: sum });
+  assert(r.code === 0, r.out.slice(0, 300));
+  const doc = cbom('cert1.json');
+  const comps = certComps(doc);
+  assert(comps.length === 2, `expected the P-256 CA and the P-256 leaf, got ${comps.map((c) => c.name)}`);
+  const ca = comps.find((c) => cprop(c, 'fractalai:status') === 'policy-advisory');
+  assert(ca && ca.name === 'pqc-test intermediate p256' && /subordinate or cross-certificate/.test(cprop(ca, 'fractalai:certificate_role')), 'P-256 CA not reported as such');
+  // Same certificate in two files: one component, two occurrences, the right line in the chain file.
+  const line2 = X509.toPem(C_LEAF_P256).split('\n').length;  // the second block starts right after the first
+  assert(JSON.stringify(ca.evidence.occurrences) === JSON.stringify([{ location: 'deploy/fullchain.pem', line: line2 }, { location: 'deploy/intermediate.der', line: 1 }]), `occurrences ${JSON.stringify(ca.evidence.occurrences)}`);
+  const cp = ca.cryptoProperties.certificateProperties;
+  assert(cp.subjectName === 'CN=pqc-test intermediate p256' && cp.issuerName === 'CN=pqc-test root rsa' && cp.certificateFormat === 'X.509' && cp.notValidAfter === '2036-01-01T00:00:00.000Z', `certificateProperties ${JSON.stringify(cp)}`);
+  assert(cprop(ca, 'fractalai:policy_source') === CERT.CHROME_P256_POLICY.source.url && cprop(ca, 'fractalai:policy_read_on') === '2026-12-04', 'source or read date missing');
+  assert(cprop(ca, 'fractalai:policy').includes(CERT.CHROME_P256_POLICY.quotes.scope) && /posted 2026-12-03/.test(cprop(ca, 'fractalai:policy')), 'the quote or the posting date is not in the CBOM');
+  assert(/cannot be known from a repository scan/.test(cprop(ca, 'fractalai:cannot_know')), 'the CBOM does not say what the scan cannot know');
+  assert(cprop(ca, 'fractalai:counts_toward_findings') === 'false' && cprop(ca, 'fractalai:quantum_vulnerable') === undefined, 'the advisory pretends to be a finding');
+  const leaf = comps.find((c) => cprop(c, 'fractalai:status') === 'informational');
+  assert(leaf && leaf.name === 'pqc-test leaf p256' && /^Chrome Root Program, posted 2026-12-03: "Subscriber keys are not affected at this time\./.test(cprop(leaf, 'fractalai:policy')) && !cprop(leaf, 'fractalai:policy_enforcement'), 'the leaf is not an informational note quoting "not affected"');
+  const meta = JSON.parse(doc.metadata.properties.find((p) => p.name === 'fractalai:certificates').value);
+  assert(meta.parsed === 4 && meta.distinct === 3 && meta.p256_ca === 1 && meta.p256_leaf === 1 && meta.unparsed === 0, `metadata ${JSON.stringify(meta)}`);
+  // SARIF: one note per CA location, its own rule, nothing for the leaf or the RSA root.
+  const res = chromeResults('cert1.sarif');
+  assert(res.length === 2 && res.every((x) => x.level === 'note') && res.map((x) => x.locations[0].physicalLocation.artifactLocation.uri).join() === 'deploy/fullchain.pem,deploy/intermediate.der', `SARIF results ${JSON.stringify(res.map((x) => x.locations))}`);
+  const rule = JSON.parse(fs.readFileSync(path.join(WORK, 'cert1.sarif'), 'utf8')).runs[0].tool.driver.rules.find((x) => x.id === CERT.RULE_CA);
+  assert(rule && rule.defaultConfiguration.level === 'note' && !rule.properties['security-severity'] && rule.help.text.includes(CERT.CHROME_P256_POLICY.source.url), 'SARIF rule wrong');
+  const md = fs.readFileSync(path.join(WORK, 'cert1.md'), 'utf8');
+  assert(md.includes('## Certificates with ECDSA P-256 keys (Chrome Root Program policy)') && md.includes(CERT.CHROME_P256_POLICY.quotes.covers) && /posted 2026-12-03, read 2026-12-04/.test(md), 'report section incomplete');
+  assert(md.includes(CERT.CHROME_P256_POLICY.quotes.subscriber) && /Leaf certificates with a P-256 key \(informational\)/.test(md), 'leaf note missing');
+  assert(/^p256-ca-certificates=1$/m.test(fs.readFileSync(go, 'utf8')) && /^findings=0$/m.test(fs.readFileSync(go, 'utf8')), 'step outputs wrong');
+  assert(/### Certificates with ECDSA P-256 keys/.test(fs.readFileSync(sum, 'utf8')), 'job summary section missing');
+  assert(/1 CA and 1 leaf certificate\(s\) with an ECDSA P-256 key/.test(r.out), 'log line missing');
+});
+
+check('the wording never claims that Chrome will block the user\'s site, and always says what a repository scan cannot know', () => {
+  const all = ['cert1.md', 'cert1.json', 'cert1.sarif'].map((f) => fs.readFileSync(path.join(WORK, f), 'utf8')).join('\n');
+  assert(!/will (?:be )?block(?:ed)? your|your (?:site|server|website|domain) will|Chrome will (?:soon )?(?:block|reject) (?:your|this)/i.test(all), 'an output claims Chrome will block the user');
+  const sarifText = chromeResults('cert1.sarif')[0].message.text;
+  assert(/cannot be known from a repository scan/.test(sarifText) && /plans to block/.test(sarifText), 'the SARIF message does not hedge');
+});
+
+check('P-384 and RSA-3072 CAs are not reported; a P-256 certificate without cA=TRUE is informational, not a CA', () => {
+  const d = fixture('cert-ok', { 'a.pem': X509.toPem(C_ROOT_P384), 'b.crt': X509.toPem(C_ROOT_RSA), 'c.cer': C_NOEXT_P256 });
+  const r = run([`--path=${d}`, '--output=cert2.json', '--sarif=cert2.sarif', '--report=cert2.md']);
+  assert(r.code === 0, r.out.slice(0, 300));
+  const comps = certComps(cbom('cert2.json'));
+  assert(comps.length === 1 && cprop(comps[0], 'fractalai:status') === 'informational' && /not marked as a CA/.test(cprop(comps[0], 'fractalai:certificate_role')), `components ${comps.map((c) => c.name)}`);
+  assert(chromeResults('cert2.sarif').length === 0, 'a SARIF note for a non-P-256 CA');
+  assert(/\*\*0 CA certificate\(s\) and 1 leaf certificate\(s\) have an ECDSA P-256 key\.\*\*/.test(fs.readFileSync(path.join(WORK, 'cert2.md'), 'utf8')), 'report count wrong');
+});
+
+check('PEM inside source code (string literal with \\n escapes) is parsed, self-signed P-256 roots are labelled as roots', () => {
+  const lit = X509.toPem(C_ROOT_P256).trimEnd().split('\n').join('\\n');
+  const d = fixture('cert-src', { 'src/tls.js': `// pinned CA\nconst CA = "${lit}";\nmodule.exports = CA;\n` });
+  run([`--path=${d}`, '--output=cert3.json', '--sarif=cert3.sarif']);
+  const comps = certComps(cbom('cert3.json'));
+  assert(comps.length === 1 && cprop(comps[0], 'fractalai:certificate_role') === 'CA, self-signed (root)', `components ${JSON.stringify(comps.map((c) => cprop(c, 'fractalai:certificate_role')))}`);
+  assert(JSON.stringify(comps[0].evidence.occurrences) === JSON.stringify([{ location: 'src/tls.js', line: 2 }]), 'wrong line');
+  assert(chromeResults('cert3.sarif').length === 1, 'no SARIF note for a CA in source');
+});
+
+check('a P-256 CA in test material or documentation is listed in the CBOM and the report, but raises no SARIF note', () => {
+  const d = fixture('cert-test', { 'test/fixtures/ca.pem': X509.toPem(C_INT_P256), 'docs/setup.md': `Example:\n\n${X509.toPem(C_INT_P256)}` });
+  run([`--path=${d}`, '--output=cert4.json', '--sarif=cert4.sarif', '--report=cert4.md']);
+  const comps = certComps(cbom('cert4.json'));
+  assert(comps.length === 1 && comps[0].evidence.occurrences.length === 2 && /test\/fixtures\/ca\.pem:1=test/.test(cprop(comps[0], 'fractalai:locations_context')) && /docs\/setup\.md:3=doc/.test(cprop(comps[0], 'fractalai:locations_context')), 'context not recorded');
+  assert(chromeResults('cert4.sarif').length === 0, 'a SARIF note for test material or documentation');
+  assert(/\(test material\)/.test(fs.readFileSync(path.join(WORK, 'cert4.md'), 'utf8')), 'report does not mark test material');
+});
+
+check('unparseable certificate blocks and non-certificate .der files are counted, never guessed, and the advisory changes no finding or gate', () => {
+  const d = fixture('cert-bad', {
+    'bad.pem': '-----BEGIN CERTIFICATE-----\nthis is not base64 !!\n-----END CERTIFICATE-----\n',
+    'trunc.pem': X509.toPem(C_INT_P256.subarray(0, 100)),
+    'key.der': certKeys.p256a.privateKey.export({ type: 'pkcs8', format: 'der' }),
+    'ca.der': C_INT_P256,
+  });
+  const go = path.join(WORK, 'cert-bad-out.txt');
+  const r = run([`--path=${d}`, '--output=cert5.json', '--fail-on-findings=true', '--fail-on-increase=false'], { GITHUB_OUTPUT: go });
+  assert(r.code === 0, `the advisory failed the gate (exit ${r.code})`);
+  const meta = JSON.parse(cbom('cert5.json').metadata.properties.find((p) => p.name === 'fractalai:certificates').value);
+  assert(meta.parsed === 1 && meta.unparsed === 3 && meta.p256_ca === 1, `metadata ${JSON.stringify(meta)}`);
+  assert(/^findings=0$/m.test(fs.readFileSync(go, 'utf8')) && /^p256-ca-certificates=1$/m.test(fs.readFileSync(go, 'utf8')), 'outputs wrong');
+  assert(!/not UTF-8/.test(r.out), 'a parsed DER certificate was reported as unread');
+});
+
+check('a repository without certificates gets no certificate property, component, output or section', () => {
+  const go = path.join(WORK, 'cert-none-out.txt');
+  run([`--path=${DEMO}`, '--output=cert6.json', '--report=cert6.md'], { GITHUB_OUTPUT: go });
+  assert(!cbom('cert6.json').metadata.properties.some((p) => p.name === 'fractalai:certificates') && certComps(cbom('cert6.json')).length === 0, 'certificate data without certificates');
+  assert(!/p256-ca-certificates/.test(fs.readFileSync(go, 'utf8')) && !/Chrome Root Program/.test(fs.readFileSync(path.join(WORK, 'cert6.md'), 'utf8')), 'certificate output without certificates');
+});
+
+check('sabotage: a scanner whose curve check is broken misses the P-256 CA, and this suite sees it', () => {
+  const sc = actionCopy('cert-sab');
+  const f = path.join(path.dirname(sc), 'certificates.mjs');
+  const src = fs.readFileSync(f, 'utf8');
+  assert(src.includes("export const P256 = 'prime256v1';"), 'sabotage target not found');
+  fs.writeFileSync(f, src.replace("export const P256 = 'prime256v1';", "export const P256 = 'secp384r1';"));
+  const d = fixture('cert-sab-src', { 'a.pem': X509.toPem(C_INT_P256), 'b.pem': X509.toPem(C_ROOT_P384) });
+  const good = run([`--path=${d}`, '--output=cert-good.json']);
+  const bad = runWith(sc, [`--path=${d}`, '--output=cert-bad.json']);
+  assert(good.code === 0 && bad.code === 0, `exit ${good.code}/${bad.code}`);
+  const names = (f2) => certComps(cbom(f2)).filter((c) => cprop(c, 'fractalai:status') === 'policy-advisory').map((c) => c.name).join();
+  assert(names('cert-good.json') === 'pqc-test intermediate p256', `real scanner: ${names('cert-good.json')}`);
+  assert(names('cert-bad.json') !== names('cert-good.json'), 'the sabotaged curve check produced the same result: the tests above would not catch it');
 });
 
 // ───────────────────────────── Result ─────────────────────────────

@@ -5,6 +5,39 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## Unreleased
+
+### Certificates with ECDSA P-256 CA keys (Chrome Root Program, 2026-12-03)
+
+The scan now parses the X.509 certificates committed in the repository (PEM blocks in any file it
+reads, binary DER in `.der`, `.cer` and `.crt`) with `node:crypto` `X509Certificate`, and reports
+every certificate with an ECDSA P-256 key:
+
+- **CA certificates** (basicConstraints `cA=TRUE`): an advisory quoting the Chrome Root Program post
+  of 3 December 2026 on the CCADB public list (read 4 December 2026): *"starting at 00:00:00 UTC on
+  March 15, 2027, Chrome plans to block TLS server authentication certificates that chain to a root
+  in the Chrome Root Store if any CA certificate in the chain has an ECDSA P-256 (secp256r1) key."*
+  In the report, in the CBOM (a `cryptographic-asset` component with `assetType: certificate`,
+  `certificateProperties` and `fractalai:` properties carrying the quote, source, read date and
+  what the scan cannot know), in SARIF (new rule `pqc/chrome-p256-ca-key`, level `note`, only
+  outside test material and documentation), in the log, the job summary and the new
+  `p256-ca-certificates` output.
+- **Leaf certificates**: informational only, quoting *"Subscriber keys are not affected at this
+  time."*
+
+No output says that Chrome will block the user's site: whether a certificate in a repository is
+served in a Chrome-trusted TLS chain cannot be known from a repository scan, and each output says
+so. The advisory never changes `findings`, the badge, the baseline or a gate. A repository without
+certificates produces the same bytes as before (`certificates.mjs` is not even imported), and the
+frozen v1.3.0 and v1.4.0 golden outputs still match. Quotes and how they were checked:
+`FUENTES-CHROME-P256-2026-12.md`. The suite generates its test certificates at run time
+(`test/x509.mjs`, fresh keys, made-up names); no certificate material is committed.
+
+One side effect: `.der` files are now opened (to try them as certificates). A `.der` that is not a
+certificate is counted as unparseable in the certificate section, not as unread coverage.
+
+---
+
 ## v1.5.0
 
 ### Deprecation calendar: the dates are data, the years remaining are computed
