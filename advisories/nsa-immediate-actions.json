@@ -1,0 +1,243 @@
+{
+  "kind": "pqc-readiness-scan advisory map",
+  "id": "nsa-immediate-actions",
+  "name": "NSA, Immediate Actions to Push Toward Post-Quantum (PP-26-4956)",
+  "disclaimer": "For each item of the advisory, what this static scan found that bears on it, and what it cannot see. Evidence for an item is not completion of the item, and \"not observable\" is not a failure: it means a scan of source text has no way to know.",
+  "source": {
+    "title": "Immediate Actions to Push Toward Post-Quantum (Cybersecurity Advisory)",
+    "version": "PP-26-4956 | December 2026 Ver 1.0",
+    "url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+    "read_on": "2026-12-04",
+    "note": "media.defense.gov answered 403 to automated clients; read from the Internet Archive copy of this exact URL (snapshot 20261203050913, SHA-256 5a77407358a0a585ac3821895e3aeba12503cc3f55a0ee152f4c0d1ebbce786a)."
+  },
+  "actions": [
+    {
+      "n": 1,
+      "title": "Inventory where cryptography is currently used",
+      "section": "Action 1, p. 1",
+      "items": [
+        {
+          "quote": "Enumerate internet-facing and internal systems that use cryptography, including TLS, IPsec, SSH, PKI/certificates, code signing, Wi-Fi, and identity credentials.",
+          "observable": "partial",
+          "evidence": ["family:rsa", "family:ecdsa", "family:eddsa", "family:dsa", "family:ecdh", "family:x25519", "family:dh", "family:keymaterial", "family:dependency"],
+          "contributes": "Where this repository calls classical public-key cryptography, commits key material or declares a dependency that implements it.",
+          "limits": "Systems, not repositories, are what the advisory enumerates: whether a system is internet-facing, and IPsec or Wi-Fi configured on devices, is not in source text."
+        },
+        {
+          "quote": "Record which algorithms each system uses for key establishment, signatures, and certificates, particularly checking for algorithms not approved in CNSA 2.0 or CNSA 1.0 (e.g., DSA, elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated Diffie-Hellman groups, pairing-based cryptography).",
+          "observable": "partial",
+          "evidence": ["family:dsa", "family:eddsa", "family:ecdh", "family:ecdsa", "family:x25519", "family:dh", "family:rsa"],
+          "contributes": "The algorithm families named in this item that occur in code (DSA, EdDSA, ECDH, ECDSA, finite-field DH), with file and line.",
+          "limits": "The scan does not tell P-384 or P-521 apart from other curves, does not see which Diffie-Hellman group is configured, and has no rule for pairing-based cryptography."
+        },
+        {
+          "quote": "Flag systems with data needing long term protection that are mission critical, internet-facing, or widely depended on by others.",
+          "observable": "no",
+          "reason": "Data lifetime, mission criticality and exposure are properties of the deployed system, not of its source."
+        },
+        {
+          "quote": "Produce a simple list of products (make/model/patch level), owners, and where the algorithms are operationally used.",
+          "observable": "partial",
+          "evidence": ["family:dependency", "family:keymaterial"],
+          "contributes": "Declared dependencies that implement classical cryptography and committed key material, listed in the CBOM.",
+          "limits": "Make, model, patch level and owners are not in the code, and a static scan cannot say where an algorithm is operationally used, only where it is written."
+        },
+        {
+          "quote": "Use this inventory to prioritize remediation of the flagged systems first.",
+          "observable": "no",
+          "reason": "A prioritisation decision. The report orders findings by exposure (key establishment before signatures), but which systems come first is not visible to the scan."
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "title": "Move TLS services to TLS 1.3 with approved crypto profiles",
+      "section": "Action 2, pp. 1-2",
+      "items": [
+        {
+          "quote": "Identify all TLS-enabled servers and load balancers from the inventory.",
+          "observable": "no",
+          "reason": "Servers and load balancers are deployed infrastructure."
+        },
+        {
+          "quote": "Upgrade and configure them, where possible, to use TLS 1.3",
+          "observable": "no",
+          "reason": "The scan has no rule for TLS protocol versions, and the version a server negotiates is not in source text."
+        },
+        {
+          "quote": "If needing a hybrid key exchange, configure according to IETF RFC 10024 specifications.",
+          "observable": "partial",
+          "evidence": ["subject:hybrid-kex-768", "subject:hybrid-kex-1024"],
+          "contributes": "Names of the RFC 10024 hybrid groups (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024) written in code or configuration.",
+          "limits": "A group name in a file is not proof that it is offered, preferred or negotiated."
+        },
+        {
+          "quote": "Removing all weaker elliptic-curve and deprecated DH options (e.g., IKE groups 22-24) from cipher suite and key exchange preferences.",
+          "observable": "partial",
+          "evidence": ["family:ecdh", "family:x25519", "family:dh"],
+          "contributes": "Elliptic-curve and finite-field Diffie-Hellman key exchange still present in code or configuration.",
+          "limits": "The scan does not rank curves or DH groups by strength and does not see the preference order a server applies."
+        },
+        {
+          "quote": "Validating the resulting server configuration and documenting the change.",
+          "observable": "no",
+          "reason": "Validating a running server needs a connection to it."
+        },
+        {
+          "quote": "Where TLS 1.3 is not possible, ensure use of TLS 1.2 and follow CNSA suite 1.0 guidelines.",
+          "observable": "no",
+          "reason": "The scan has no rule for TLS protocol versions."
+        },
+        {
+          "quote": "Record servers that cannot update to TLS 1.3 or TLS 1.2 and include them in the mitigation plan.",
+          "observable": "no",
+          "reason": "Servers and mitigation plans are outside the repository."
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "title": "Stand up PQC Certificate Authorities and roots of trust",
+      "section": "Action 3, p. 2",
+      "items": [
+        {
+          "quote": "To use PQC, organizations must have updated infrastructure in place that can process the cryptography.",
+          "observable": "no",
+          "reason": "Certificate authorities and roots of trust are infrastructure, not code."
+        },
+        {
+          "quote": "Verify the use of RSA 3K … or P-384 as the base size for roots when updating infrastructure.",
+          "observable": "partial",
+          "evidence": ["family:keymaterial"],
+          "contributes": "Certificates and keys committed to the repository, which may include roots or pinned anchors.",
+          "limits": "Key sizes are not parsed, so RSA 3072 or P-384 cannot be confirmed; roots held in system or HSM stores are not visible."
+        }
+      ]
+    },
+    {
+      "n": 4,
+      "title": "Replace or reconfigure certificates, PKI, and code signing",
+      "section": "Action 4, p. 3",
+      "items": [
+        {
+          "quote": "Review all X.509 certificates, certificate authorities, trust chains, ICAM identities, and other credentials in use.",
+          "observable": "partial",
+          "evidence": ["family:keymaterial"],
+          "contributes": "X.509 and SSH key material committed to the repository.",
+          "limits": "Only what is committed; credentials in stores, vaults, HSMs and identity systems are not visible, and \"in use\" is not observable."
+        },
+        {
+          "quote": "Replace or reissue certificates that rely on deprecated algorithms with approved algorithms and PQC algorithms as new hardware allows.",
+          "observable": "partial",
+          "evidence": ["family:keymaterial", "family:rsa", "family:ecdsa", "family:eddsa", "family:dsa"],
+          "contributes": "Committed key material, and classical signature algorithms in code that would need replacing with the certificates.",
+          "limits": "A bare PKCS#8 key or certificate is listed with an undetermined algorithm: the DER is not parsed."
+        },
+        {
+          "quote": "Re-sign software, firmware, and update packages using the new algorithms.",
+          "observable": "partial",
+          "evidence": ["family:rsa", "family:ecdsa", "family:eddsa", "family:dsa", "subject:lms", "subject:xmss", "resistant:ml-dsa", "resistant:slh-dsa"],
+          "contributes": "Classical signatures still in code, and post-quantum or stateful hash-based signatures already present (ML-DSA, SLH-DSA, LMS, XMSS).",
+          "limits": "The scan cannot tell which signatures sign software or firmware, and does not see signed artefacts or the signing pipeline."
+        },
+        {
+          "quote": "Update configurations to remove references to old certificate chains or trust anchors.",
+          "observable": "no",
+          "reason": "Which chain is old is a decision about the PKI, not a pattern in text."
+        },
+        {
+          "quote": "Track which teams own each certificate or signing process so renewals and future updates stay aligned.",
+          "observable": "no",
+          "reason": "Ownership is organisational information."
+        },
+        {
+          "quote": "Include any credentials that cannot be updated in the mitigation plan.",
+          "observable": "no",
+          "reason": "Whether a credential can be updated depends on the systems that rely on it."
+        }
+      ]
+    },
+    {
+      "n": 5,
+      "title": "Update and upgrade software and firmware to enable PQC",
+      "section": "Action 5, pp. 3-4",
+      "items": [
+        {
+          "quote": "For each product, update software or firmware to enable PQC if available.",
+          "observable": "partial",
+          "evidence": ["family:dependency", "resistant:ml-kem", "resistant:ml-dsa", "resistant:slh-dsa"],
+          "contributes": "Declared dependencies implementing classical cryptography, and post-quantum algorithms already present in code.",
+          "limits": "Dependency versions are not checked against vendor releases, and firmware is not scanned."
+        },
+        {
+          "quote": "For products with no available updates, contact vendors to assess products’ PQC readiness to assist in procurement and other decisions within mitigation plans.",
+          "observable": "no",
+          "reason": "Vendor engagement and procurement."
+        },
+        {
+          "quote": "Prioritize updates for widely deployed products, internet-facing systems, and shared infrastructure.",
+          "observable": "no",
+          "reason": "Deployment breadth and exposure are not in source text."
+        },
+        {
+          "quote": "Apply the update in a test environment where possible, prior to production.",
+          "observable": "no",
+          "reason": "A deployment practice."
+        },
+        {
+          "quote": "After upgrading, configure the product to exclusively use the approved cryptography profile. Do not leave non-PQC defaults in place.",
+          "observable": "partial",
+          "evidence": ["family:rsa", "family:ecdsa", "family:eddsa", "family:dsa", "family:ecdh", "family:x25519", "family:dh"],
+          "contributes": "Classical public-key cryptography still written in code, which is where a non-PQC path can remain after an upgrade.",
+          "limits": "The defaults a product actually runs with are runtime configuration the scan does not see."
+        },
+        {
+          "quote": "Record products that cannot be upgraded as a risk and escalate them to the mitigation plans.",
+          "observable": "no",
+          "reason": "Risk records and escalation are organisational."
+        }
+      ]
+    },
+    {
+      "n": 6,
+      "title": "Triage non-upgradable systems and add live detection for residual weak cryptography",
+      "section": "Action 6, p. 4",
+      "items": [
+        {
+          "quote": "Identify any remaining systems in the inventory that cannot currently be appropriately configured or upgraded.",
+          "observable": "no",
+          "reason": "Whether a system can be upgraded is not in its source."
+        },
+        {
+          "quote": "Starting with the highest-use, highest-impact systems, create a simple mitigation plan that includes the product, affected algorithm, mission criticality, and proposed path forward (e.g., plan of action and milestones [POA&M], hardware refresh, or both).",
+          "observable": "partial",
+          "evidence": ["family:rsa", "family:ecdsa", "family:eddsa", "family:dsa", "family:ecdh", "family:x25519", "family:dh"],
+          "contributes": "The \"affected algorithm\" column of such a plan: each classical family in code, with locations.",
+          "limits": "Use, impact, mission criticality and the path forward are not visible to the scan."
+        },
+        {
+          "quote": "Apply isolation measures everywhere practical, such as segmenting the system or restricting the traffic path.",
+          "observable": "no",
+          "reason": "Network architecture."
+        },
+        {
+          "quote": "Deploy live traffic detection tuned to identify weak, legacy cryptography still in use.",
+          "observable": "no",
+          "reason": "This is a static scan of source text, not live traffic detection. It complements it and does not replace it."
+        },
+        {
+          "quote": "Use the detection results to drive follow-on remediation and verify that changes are having the intended effect.",
+          "observable": "partial",
+          "evidence": ["baseline"],
+          "contributes": "With a committed baseline, the comparison per algorithm family shows whether the code moved in the intended direction (and fail-on-increase can enforce it).",
+          "limits": "It verifies the code, not live traffic."
+        },
+        {
+          "quote": "Use the inventory and mitigation plans to prioritize future upgrades.",
+          "observable": "no",
+          "reason": "A planning decision."
+        }
+      ]
+    }
+  ]
+}

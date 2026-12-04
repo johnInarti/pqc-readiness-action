@@ -172,7 +172,7 @@
         "dh"
       ],
       "outcome": "does-not-match",
-      "summary": "Quantum-vulnerable public-key cryptography: deprecated after 2030, disallowed after 2035 (Tables 2 and 4); federal high-impact systems earlier (key establishment by 31 Dec 2030).",
+      "summary": "Quantum-vulnerable public-key cryptography: deprecated after 2030, disallowed after 2035. Tables 2 and 4 list RSA, ECDSA, EdDSA and finite-field and elliptic-curve DH; DSA and X25519 are not table rows and fall under this general statement. US federal high value assets and high impact systems move earlier: PQC key establishment by 31 Dec 2030, signatures by 31 Dec 2031.",
       "cite": {
         "source": "ir8547",
         "section": "§4.1.2, p. 17",

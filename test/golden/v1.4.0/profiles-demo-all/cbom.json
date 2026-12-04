@@ -1,0 +1,335 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:0f70c3ba-60a1-4d20-965d-ff64cbb1f52f",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-04T07:37:52.819Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "bom-ref": "tool/pqc-readiness-scan",
+          "name": "pqc-readiness-scan",
+          "publisher": "FRACTAL AI S.A.S.",
+          "version": "1.4.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "fractalai:scope",
+        "value": "Static scan of manifests and source for quantum-vulnerable primitives. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. NOT a compliance certification."
+      },
+      {
+        "name": "fractalai:deadline",
+        "value": "NIST IR 8547: RSA/ECDSA/ECDH/DH/DSA deprecated after 2030, disallowed after 2035."
+      },
+      {
+        "name": "fractalai:files_scanned",
+        "value": "4"
+      },
+      {
+        "name": "fractalai:occurrences_total",
+        "value": "2"
+      },
+      {
+        "name": "fractalai:coverage_limits",
+        "value": "No cap was hit: every matching file under the scanned path was read."
+      },
+      {
+        "name": "fractalai:profiles_disclaimer",
+        "value": "These profiles compare what the scan detected with what each national guide lists, quoting the guide. \"Matches\" means coincides with the quoted text, not compliant, certified or approved: a static scan cannot see the system boundary, data classification or protocol context that decide whether a guide applies. Not legal advice."
+      },
+      {
+        "name": "fractalai:profile:anssi",
+        "value": "{\"name\":\"ANSSI (France)\",\"country\":\"FR\",\"hybrid_kex\":\"required\",\"hybrid_signature\":\"required\",\"tally\":{\"matches\":2,\"does-not-match\":2,\"decision\":5,\"not-covered\":2},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Chapter 2, RecoSécuLongTerme, p. 8\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"En cas d’utilisation prévue au-delà du 1er janvier 2030 d’un mécanisme cryptographique ou de l’existence d’un risque d’attaque rétroactive sur celui-ci, il est recommandé de viser une sécurité post-quantique.\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Chapter 2, RecoSécuLongTerme, p. 8\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"En cas d’utilisation prévue au-delà du 1er janvier 2030 d’un mécanisme cryptographique ou de l’existence d’un risque d’attaque rétroactive sur celui-ci, il est recommandé de viser une sécurité post-quantique.\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes conformes, p. 34\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"Le mécanisme d’encapsulation de clé ML-KEM-512 défini dans le FIPS 203 est conforme au référentiel à condition de l’hybrider avec un mécanisme classique pour respecter la règle RègleSécuAsym. Il est toutefois préférable d’utiliser le niveau de sécurité supérieur, ML-KEM-768.\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes conformes, p. 34\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"Le mécanisme d’encapsulation de clé ML-KEM-512 défini dans le FIPS 203 est conforme au référentiel à condition de l’hybrider avec un mécanisme classique pour respecter la règle RègleSécuAsym. Il est toutefois préférable d’utiliser le niveau de sécurité supérieur, ML-KEM-768.\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes non conformes, p. 35\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"Utilisé sans hybridation et quel que soit le jeu de paramètres utilisé, le mécanisme d’encapsulation de clés ML-KEM ne respecte pas la règle RègleSécuAsym.\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§2.2.2 Encapsulation de clé et chiffrement asymétrique, Mécanismes non conformes, p. 35\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"Utilisé sans hybridation et quel que soit le jeu de paramètres utilisé, le mécanisme d’encapsulation de clés ML-KEM ne respecte pas la règle RègleSécuAsym.\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§2.2.3 Signature numérique, Mécanismes non conformes, p. 37\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"Utilisé sans hybridation et quel que soit le jeu de paramètres utilisé, le mécanisme de signature numérique ML-DSA ne respecte pas la règle RègleSécuAsym.\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§2.2.3 Signature numérique, Mécanismes non conformes, p. 37\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-mecanismes-crypto-3.00.pdf\",\"quote\":\"Utilisé sans hybridation et quel que soit le jeu de paramètres utilisé, le mécanisme de signature numérique ML-DSA ne respecte pas la règle RègleSécuAsym.\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"§2, XMSS/LMS recommendations, p. 4\",\"url\":\"https://messervices.cyber.gouv.fr/documents-guides/follow_up_position_paper_on_post_quantum_cryptography.pdf\",\"quote\":\"Hybridation (see Section 3 for more information) is optional for this signature.\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"not-covered\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"not-covered\"}]}"
+      },
+      {
+        "name": "fractalai:profile:asd-ism",
+        "value": "{\"name\":\"ASD ISM (Australia)\",\"country\":\"AU\",\"hybrid_kex\":\"not-recommended\",\"hybrid_signature\":\"not-recommended\",\"tally\":{\"matches\":3,\"does-not-match\":7,\"decision\":1,\"not-covered\":0},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Planning for post-quantum cryptography\",\"url\":\"https://www.cyber.gov.au/publication/planning-for-post-quantum-cryptography\",\"quote\":\"In the ISM, ASD recommends ceasing the use of traditional asymmetric cryptography by the end of 2030.\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Planning for post-quantum cryptography\",\"url\":\"https://www.cyber.gov.au/publication/planning-for-post-quantum-cryptography\",\"quote\":\"In the ISM, ASD recommends ceasing the use of traditional asymmetric cryptography by the end of 2030.\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"For interoperability and maintainability reasons, ML-KEM-768 will not be approved beyond 2030.\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"Post-quantum traditional hybrid schemes, p. 253\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"The use of post-quantum traditional hybrid schemes is not recommended; however, it is not prohibited.\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"does-not-match\",\"section\":\"Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"For interoperability and maintainability reasons, ML-KEM-768 will not be approved beyond 2030.\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Using the Module-Lattice-Based Key Encapsulation Mechanism, ISM-1995, p. 251\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"When using ML-KEM for encapsulating encryption session keys (and similar keys), ML-KEM-768 or ML-KEM-1024 is used, preferably ML-KEM-1024.\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"does-not-match\",\"section\":\"Using the Module-Lattice-Based Digital Signature Algorithm, p. 250\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"For interoperability and maintainability reasons, ML-DSA-65 will not be approved beyond 2030.\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Using the Module-Lattice-Based Digital Signature Algorithm, ISM-1991, p. 250\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"When using ML-DSA for digital signatures, ML-DSA-65 or ML-DSA-87 is used, preferably ML-DSA-87.\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Cryptographic algorithms, ISM-0471, p. 247\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"Only AACAs or high assurance cryptographic algorithms are used by cryptographic equipment, applications and libraries.\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"Using symmetric cryptographic algorithms, ISM-1769, p. 252\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"When using AES for encryption, AES-128, AES-192 or AES-256 is used, preferably AES-256.\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Using Secure Hashing Algorithms, p. 251\",\"url\":\"https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf\",\"quote\":\"For interoperability and maintainability reasons, SHA-224 and SHA-256 will not be approved beyond 2030.\"}]}"
+      },
+      {
+        "name": "fractalai:profile:bsi",
+        "value": "{\"name\":\"BSI TR-02102-1 (Germany)\",\"country\":\"DE\",\"hybrid_kex\":\"recommended\",\"hybrid_signature\":\"recommended\",\"tally\":{\"matches\":2,\"does-not-match\":2,\"decision\":5,\"not-covered\":2},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"§2.1, p. 28\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"Based on current knowledge, the use of classic signature mechanisms is therefore only recommended until the end of 2035.\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"§2.1, p. 28\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"The sole use of classic key agreement mechanisms is only recommended until the end of 2031,\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§2.1, p. 28\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method.\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§2.1, p. 28\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method.\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§2.1, p. 28\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method.\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§2.1, p. 28\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method.\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§5.3.4, p. 54\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"This Technical Guideline recommends the use of a quantum-safe signature scheme only in combination with a classic signature scheme.\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"decision\",\"section\":\"§5.3.4, p. 54\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"This Technical Guideline recommends the use of a quantum-safe signature scheme only in combination with a classic signature scheme.\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"§5.3.4.3, p. 56\",\"url\":\"https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile\",\"quote\":\"Therefore, stateful signature schemes are only recommended in the special scenarios in which secure and error-free state management can be guaranteed. One such special scenario is, for example, the signing of software and firmware updates; see also [114].\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"not-covered\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"not-covered\"}]}"
+      },
+      {
+        "name": "fractalai:profile:cccs",
+        "value": "{\"name\":\"CCCS ITSP.40.111 (Canada)\",\"country\":\"CA\",\"hybrid_kex\":\"not-stated\",\"hybrid_signature\":\"not-stated\",\"tally\":{\"matches\":4,\"does-not-match\":2,\"decision\":3,\"not-covered\":2},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"§6.3 Elliptic Curve Digital Signature Algorithm\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"The use of ECDSA without a post-quantum digital signature scheme should be phased out by the end of 2035.\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"§5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"The use of ECC CDH and ECC MQV without a post-quantum key establishment scheme should be phased out by the end of 2035.\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"§5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"The use of ECC CDH and ECC MQV without a post-quantum key establishment scheme should be phased out by the end of 2035.\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"§5.3 Elliptic curve cryptography Cofactor Diffie-Hellman and Menezes-Qu-Vanstone\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"The use of ECC CDH and ECC MQV without a post-quantum key establishment scheme should be phased out by the end of 2035.\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§5.4 Module-Lattice-Based Key-Encapsulation Mechanism\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"We recommend the Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM) as a general-purpose, post-quantum key establishment scheme, as specified in NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard, with the following parameters:\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§5.4 Module-Lattice-Based Key-Encapsulation Mechanism\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"We recommend the Module-Lattice-Based Key-Encapsulation Mechanism (ML-KEM) as a general-purpose, post-quantum key establishment scheme, as specified in NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard, with the following parameters:\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§6.5 Module-Lattice-Based Digital Signature Algorithm\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"We recommend the Module-Lattice-Based Digital Signature scheme Algorithm (ML-DSA) as a general-purpose, post-quantum digital signature scheme as specified in NIST FIPS 204: Module-Lattice-Based Digital Signature Standard with the following parameters:\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§6.5 Module-Lattice-Based Digital Signature Algorithm\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"We recommend the Module-Lattice-Based Digital Signature scheme Algorithm (ML-DSA) as a general-purpose, post-quantum digital signature scheme as specified in NIST FIPS 204: Module-Lattice-Based Digital Signature Standard with the following parameters:\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"§6.7 Stateful hash-based signature schemes\",\"url\":\"https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111\",\"quote\":\"Stateful hash-based signatures should only be used when the signer is not required to rapidly produce signatures and is able to protect and manage private key state.\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"not-covered\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"not-covered\"}]}"
+      },
+      {
+        "name": "fractalai:profile:cnsa2",
+        "value": "{\"name\":\"NSA CNSA 2.0 (US national security systems)\",\"country\":\"US\",\"hybrid_kex\":\"permitted\",\"hybrid_signature\":\"permitted\",\"tally\":{\"matches\":3,\"does-not-match\":5,\"decision\":3,\"not-covered\":0},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"By December 31, 2031, CNSA 2.0 algorithms are mandated for use, unless otherwise noted, to achieve full QR for NSS.\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"By December 31, 2031, CNSA 2.0 algorithms are mandated for use, unless otherwise noted, to achieve full QR for NSS.\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"ML-KEM-1024 for all classification levels.\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"Hybrids and composites, p. 28\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"In these cases, where NSA worked with SDO and provided public guidance on hybrid use, only the hybrid solution identified by NSA would be considered “CNSA 2.0 compliant.”\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"does-not-match\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"ML-KEM-1024 for all classification levels.\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"ML-KEM-1024 for all classification levels.\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"does-not-match\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"ML-DSA-87 for all classification levels.\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"ML-DSA-87 for all classification levels.\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"Q: Can I use HSS or XMSSMT from NIST SP 800-208?, p. 11\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"From NIST SP 800-208, NSA has only approved LMS and XMSS for use in NSS. The multi-tree algorithms HSS and XMSSMT are not allowed.\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"Use 256-bit keys for all classification levels.\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7\",\"url\":\"https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF\",\"quote\":\"Use SHA-384 or SHA-512 for all classification levels.\"}]}"
+      },
+      {
+        "name": "fractalai:profile:ncsc",
+        "value": "{\"name\":\"NCSC (United Kingdom)\",\"country\":\"GB\",\"hybrid_kex\":\"permitted\",\"hybrid_signature\":\"permitted\",\"tally\":{\"matches\":6,\"does-not-match\":2,\"decision\":1,\"not-covered\":2},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"The key milestones are (By 2035)\",\"url\":\"https://www.ncsc.gov.uk/guidance/pqc-migration-timelines\",\"quote\":\"Complete migration to PQC of all your systems, services and products\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"The key milestones are (By 2035)\",\"url\":\"https://www.ncsc.gov.uk/guidance/pqc-migration-timelines\",\"quote\":\"Complete migration to PQC of all your systems, services and products\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"Recommendations on PQ/T hybrid schemes\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"If a PQ/T hybrid scheme is chosen, the NCSC recommends it is used as an interim measure, and it should be used within a flexible framework that enables a straightforward migration to PQC-only in the future.\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"Recommendations on PQ/T hybrid schemes\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"If a PQ/T hybrid scheme is chosen, the NCSC recommends it is used as an interim measure, and it should be used within a flexible framework that enables a straightforward migration to PQC-only in the future.\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Choosing algorithms and parameters for your use cases\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"ML-KEM and ML-DSA are algorithms suitable for general purpose use. The NCSC recommends ML-KEM-768 and ML-DSA-65 as providing appropriate levels of security and efficiency for most use cases.\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Choosing algorithms and parameters for your use cases\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"ML-KEM and ML-DSA are algorithms suitable for general purpose use. The NCSC recommends ML-KEM-768 and ML-DSA-65 as providing appropriate levels of security and efficiency for most use cases.\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Choosing algorithms and parameters for your use cases\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"ML-KEM and ML-DSA are algorithms suitable for general purpose use. The NCSC recommends ML-KEM-768 and ML-DSA-65 as providing appropriate levels of security and efficiency for most use cases.\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"Choosing algorithms and parameters for your use cases\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"ML-KEM and ML-DSA are algorithms suitable for general purpose use. The NCSC recommends ML-KEM-768 and ML-DSA-65 as providing appropriate levels of security and efficiency for most use cases.\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"Hash-based signatures\",\"url\":\"https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography\",\"quote\":\"They are not suitable for general purpose use as the signatures are large and the algorithms are much slower than ML-DSA. However, these algorithms may be a good fit for use cases such as signing firmware and software where speed is not a bottleneck.\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"not-covered\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"not-covered\"}]}"
+      },
+      {
+        "name": "fractalai:profile:nist-ir-8547",
+        "value": "{\"name\":\"NIST IR 8547 (final, Oct 2026)\",\"country\":\"US\",\"hybrid_kex\":\"permitted\",\"hybrid_signature\":\"permitted\",\"tally\":{\"matches\":8,\"does-not-match\":2,\"decision\":1,\"not-covered\":0},\"rows\":[{\"subject\":\"ecdsa\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"§4.1.2, p. 17\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035.\"},{\"subject\":\"ecdh\",\"occurrences\":1,\"outcome\":\"does-not-match\",\"section\":\"§4.1.2, p. 17\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035.\"},{\"subject\":\"hybrid-kex-768\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§3.2.1, p. 11\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"The generic composite key-establishment technique is allowed, even if T is derived from an unapproved source (including a disallowed algorithm).\"},{\"subject\":\"hybrid-kex-1024\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§3.2.1, p. 11\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"The generic composite key-establishment technique is allowed, even if T is derived from an unapproved source (including a disallowed algorithm).\"},{\"subject\":\"ml-kem-768\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§4.1.2 and Table 5, p. 17\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"At this time, ML-KEM is the only approved post-quantum key-establishment scheme based on public-key cryptography. NIST recommends using ML-KEM-768 as the default parameter set, as it provides a large security margin at a reasonable performance cost.\"},{\"subject\":\"ml-kem-1024\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§4.1.2 and Table 5, p. 17\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"At this time, ML-KEM is the only approved post-quantum key-establishment scheme based on public-key cryptography. NIST recommends using ML-KEM-768 as the default parameter set, as it provides a large security margin at a reasonable performance cost.\"},{\"subject\":\"ml-dsa-65\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§2.1.1, p. 3\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"FIPS 204 and 205 each specify quantum-resistant digital signature schemes.\"},{\"subject\":\"ml-dsa-87\",\"occurrences\":2,\"outcome\":\"matches\",\"section\":\"§2.1.1, p. 3\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"FIPS 204 and 205 each specify quantum-resistant digital signature schemes.\"},{\"subject\":\"lms\",\"occurrences\":1,\"outcome\":\"decision\",\"section\":\"§2.1.1, p. 3\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"Due to this need to maintain state, which requires strict operational controls to track signature indices across distributed systems, stateful HBS schemes are not intended for general use but may be useful for applications like software and firmware signing.\"},{\"subject\":\"aes-256\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§4.1.3, p. 18\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1).\"},{\"subject\":\"sha-256\",\"occurrences\":1,\"outcome\":\"matches\",\"section\":\"§2.1.3, p. 5\",\"url\":\"https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf\",\"quote\":\"NIST does not expect to need to transition away from these standards as part of the PQC migration.\"}]}"
+      },
+      {
+        "name": "fractalai:profile_conflicts",
+        "value": "{\"hybrid\":[{\"use\":\"kex\",\"postures\":{\"anssi\":\"required\",\"asd-ism\":\"not-recommended\",\"bsi\":\"recommended\",\"cccs\":\"not-stated\",\"cnsa2\":\"permitted\",\"ncsc\":\"permitted\",\"nist-ir-8547\":\"permitted\"},\"path_exists\":true,\"path\":\"ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"use\":\"signature\",\"postures\":{\"anssi\":\"required\",\"asd-ism\":\"not-recommended\",\"bsi\":\"recommended\",\"cccs\":\"not-stated\",\"cnsa2\":\"permitted\",\"ncsc\":\"permitted\",\"nist-ir-8547\":\"permitted\"},\"path_exists\":true,\"path\":\"ML-DSA-87 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"}],\"subjects\":[{\"subject\":\"hybrid-kex-768\",\"outcomes\":{\"anssi\":\"matches\",\"asd-ism\":\"does-not-match\",\"bsi\":\"matches\",\"cccs\":\"decision\",\"cnsa2\":\"does-not-match\",\"ncsc\":\"matches\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"subject\":\"hybrid-kex-1024\",\"outcomes\":{\"anssi\":\"matches\",\"asd-ism\":\"decision\",\"bsi\":\"matches\",\"cccs\":\"decision\",\"cnsa2\":\"decision\",\"ncsc\":\"matches\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"subject\":\"ml-kem-768\",\"outcomes\":{\"anssi\":\"decision\",\"asd-ism\":\"does-not-match\",\"bsi\":\"decision\",\"cccs\":\"matches\",\"cnsa2\":\"does-not-match\",\"ncsc\":\"matches\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"subject\":\"ml-kem-1024\",\"outcomes\":{\"anssi\":\"decision\",\"asd-ism\":\"matches\",\"bsi\":\"decision\",\"cccs\":\"matches\",\"cnsa2\":\"matches\",\"ncsc\":\"matches\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"subject\":\"ml-dsa-65\",\"outcomes\":{\"anssi\":\"decision\",\"asd-ism\":\"does-not-match\",\"bsi\":\"decision\",\"cccs\":\"matches\",\"cnsa2\":\"does-not-match\",\"ncsc\":\"matches\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"ML-DSA-87 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"subject\":\"ml-dsa-87\",\"outcomes\":{\"anssi\":\"decision\",\"asd-ism\":\"matches\",\"bsi\":\"decision\",\"cccs\":\"matches\",\"cnsa2\":\"matches\",\"ncsc\":\"matches\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"ML-DSA-87 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once.\"},{\"subject\":\"lms\",\"outcomes\":{\"anssi\":\"decision\",\"asd-ism\":\"does-not-match\",\"bsi\":\"decision\",\"cccs\":\"decision\",\"cnsa2\":\"decision\",\"ncsc\":\"decision\",\"nist-ir-8547\":\"decision\"},\"path_exists\":true,\"path\":\"ML-DSA-87 in a hybrid construction meets the requirement of ANSSI (France) and is permitted, though not recommended, by ASD ISM (Australia). No configuration follows every recommendation at once (cccs state(s) no target for firmware-signature).\"},{\"subject\":\"sha-256\",\"outcomes\":{\"anssi\":\"not-covered\",\"asd-ism\":\"does-not-match\",\"bsi\":\"not-covered\",\"cccs\":\"not-covered\",\"cnsa2\":\"decision\",\"ncsc\":\"not-covered\",\"nist-ir-8547\":\"matches\"},\"path_exists\":true,\"path\":\"SHA-384 / SHA-512 is listed by every selected profile that states a target for hash (anssi, bsi, cccs, ncsc, nist-ir-8547 state(s) no target for hash).\"}]}"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/ecdsa",
+      "name": "ECDSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.10045.4.3.2"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "legacy.js",
+            "line": 2
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "deadline"
+        },
+        {
+          "name": "fractalai:why_now",
+          "value": "Signatures made today cannot be forged retroactively. The risk arrives at the deadline, and earlier for artefacts whose validity must outlive it: firmware, trust roots, code signing."
+        },
+        {
+          "name": "fractalai:why",
+          "value": "Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205)."
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:profiles",
+          "value": "anssi=does-not-match asd-ism=does-not-match bsi=does-not-match cccs=does-not-match cnsa2=does-not-match ncsc=does-not-match nist-ir-8547=does-not-match"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/ecdh",
+      "name": "ECDH",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.3.132.1.12"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "legacy.js",
+            "line": 2
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "harvest"
+        },
+        {
+          "name": "fractalai:why_now",
+          "value": "Harvest now, decrypt later. Traffic an adversary records today is decryptable once a quantum computer exists, so migrating in 2029 does not repair 2026 traffic."
+        },
+        {
+          "name": "fractalai:why",
+          "value": "Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition."
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:profiles",
+          "value": "anssi=does-not-match asd-ism=does-not-match bsi=does-not-match cccs=does-not-match cnsa2=does-not-match ncsc=does-not-match nist-ir-8547=does-not-match"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/sha2",
+      "name": "SHA-2",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        },
+        "oid": "2.16.840.1.101.3.4.2.1"
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/ml-kem",
+      "name": "ML-KEM (FIPS 203)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 3,
+          "classicalSecurityLevel": 192
+        }
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "7"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/ml-dsa",
+      "name": "ML-DSA (FIPS 204)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 3,
+          "classicalSecurityLevel": 192
+        }
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "5"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/aes",
+      "name": "AES",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "block-cipher",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "classicalSecurityLevel": 256
+        }
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        }
+      ]
+    }
+  ]
+}

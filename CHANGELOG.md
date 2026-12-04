@@ -5,6 +5,58 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## v1.5.0
+
+### Deprecation calendar: the dates are data, the years remaining are computed
+
+`calendar: true` (CLI `--calendar=true`) adds a dated calendar for every quantum-vulnerable
+public-key family found in code, per class of system:
+
+- **NIST IR 8547 (final, October 2026)**, any system following NIST standards: RSA, ECDSA and EdDSA
+  (Table 2) and finite-field DH, ECDH and RSA key establishment (Table 4) deprecated after 2030 and
+  disallowed after 2035. DSA and X25519 are not rows of either table in the final text; they are
+  listed under the general statement on "all quantum-vulnerable cryptography", and say so.
+- **Executive Order 14412, Sec. 4(b)**, quoted from the White House text: US federal high value
+  assets and high impact systems (not NSS) to use PQC for key establishment by 2030-12-31 and for
+  signatures by 2031-12-31.
+- **CNSA 2.0 FAQ v2.2**, US national security systems: CNSA 2.0 in new acquisitions from
+  2027-01-01, phase-out by 2030-12-31, mandated by 2031-12-31.
+- The **NIST statement of 3 December 2026** announcing *"a revised and more aggressive deprecation
+  timeline"* is carried as a pending revision and shown above the NIST rows.
+
+Every rule, class of system and pending revision carries a verbatim quote, a section and an https
+source, in `calendar/deprecation-calendar.json`; `calendar.mjs` refuses the file otherwise, and
+refuses a table rule whose transcribed row states a different year. Years remaining are counted
+from the scan date, or from `calendar-as-of` to reproduce a report. New output
+`calendar-earliest-days`; new CBOM properties `fractalai:deprecation_calendar` and
+`fractalai:calendar_earliest`.
+
+### NSA "Immediate Actions" (PP-26-4956), item by item
+
+`advisory: nsa-immediate-actions` quotes all 32 items of the six actions of the December 2026
+advisory and, for each, lists the findings of this scan that bear on it or declares it **not
+observable** by a static scan, with the reason (19 of 32). Evidence is not completion. The
+mapping is data in `advisories/nsa-immediate-actions.json`, validated the same way.
+
+### One correction to the `nist-ir-8547` profile
+
+Checked against the final IR 8547: the profile's dates match Tables 2 and 4. Its `classical`
+summary was imprecise and is corrected. It said "(Tables 2 and 4)" for all seven classical families,
+but DSA and X25519 are not table rows. It also gave only the key-establishment date for federal high
+value assets and high impact systems; the 31 December 2031 signature date is now included. The
+quote and the outcome are unchanged.
+
+### Without the new inputs, v1.4.0 byte for byte
+
+`calendar.mjs` and `advisories.mjs` are not imported unless their input is set. The default
+outputs are still compared with the frozen v1.3.0 files. In addition, the outputs of the v1.4.0
+scanner itself (commit `ed5f3f4`) with `profile: all` are now frozen in `test/golden/v1.4.0/`, and
+the suite requires the same bytes, except the one corrected NIST sentence above, which is replaced
+explicitly. Calendar and advisory files in a scanned repository are recognised by content and
+excluded, like profiles.
+
+---
+
 ## v1.4.0
 
 ### National profiles: what each country's guide says about this repository

@@ -1,0 +1,12 @@
+findings=2
+cbom<<PQC_EOF_3876ddad9a98bbe639d39e6c4ec75961
+cbom.json
+PQC_EOF_3876ddad9a98bbe639d39e6c4ec75961
+increased=0
+decreased=0
+truncated=false
+advisories=0
+profile-conflicts=10
+sarif<<PQC_EOF_0738ee0c146f04d8e101f279f889394e
+pqc.sarif
+PQC_EOF_0738ee0c146f04d8e101f279f889394e

@@ -103,6 +103,33 @@ inputs:
     required: false
     default: ''
 
+  calendar:
+    description: >-
+      `true` adds a dated deprecation calendar for every quantum-vulnerable family found in code:
+      the retirement and prohibition dates of NIST IR 8547, EO 14412 (US federal high value assets
+      and high impact systems) and CNSA 2.0 (US national security systems), each quoted with
+      section and link, and the years remaining counted from the date of the scan. The dates are
+      data (calendar/deprecation-calendar.json), so a revised timeline is an edit of that file.
+      Adds a section to the report and the job summary, a CBOM property and the
+      calendar-earliest-days output. `false` (the default) leaves every output exactly as in v1.4.0.
+    required: false
+    default: 'false'
+
+  calendar-as-of:
+    description: 'Only with `calendar: true`: count the years remaining from this date (YYYY-MM-DD) instead of the date of the scan, to reproduce an earlier report. Empty = the date of the scan (UTC).'
+    required: false
+    default: ''
+
+  advisory:
+    description: >-
+      Map the findings onto a government advisory, item by item. Today: `nsa-immediate-actions`
+      (NSA PP-26-4956, Immediate Actions to Push Toward Post-Quantum, December 2026). Every item of
+      the advisory is quoted; for each one the report lists the findings of this scan that bear on
+      it, or states that a static scan cannot observe it. Evidence is not completion of an item.
+      Empty (the default) leaves every output exactly as in v1.4.0.
+    required: false
+    default: ''
+
   token:
     description: 'Token used only for uploading SARIF and posting the pull-request comment. Defaults to the job token.'
     required: false
@@ -130,6 +157,9 @@ outputs:
   profile-conflicts:
     description: 'Only when `profile` lists two or more profiles: number of detected algorithms (plus the hybrid posture, if it differs) on which the selected national guides disagree.'
     value: ${{ steps.scan.outputs.profile-conflicts }}
+  calendar-earliest-days:
+    description: 'Only with `calendar: true`: days from the date of the scan (or calendar-as-of) to the earliest calendar date that applies to a family found in code, in any class of system. Negative once it has passed; empty when nothing applies.'
+    value: ${{ steps.scan.outputs.calendar-earliest-days }}
   advisories:
     description: 'Number of post-quantum algorithm families found in code whose status is under review (today: FN-DSA / Falcon). An advisory only: it never adds to findings, the badge, the baseline or any gate.'
     value: ${{ steps.scan.outputs.advisories }}
@@ -158,6 +188,9 @@ runs:
         PQC_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
         PQC_SEAL: ${{ inputs.seal }}
         PQC_PROFILE: ${{ inputs.profile }}
+        PQC_CALENDAR: ${{ inputs.calendar }}
+        PQC_CALENDAR_AS_OF: ${{ inputs.calendar-as-of }}
+        PQC_ADVISORY: ${{ inputs.advisory }}
       run: node "$PQC_ACTION_PATH/scan.mjs"
 
     # Subida a code scanning por la API y no con github/codeql-action/upload-sarif, por una razón
