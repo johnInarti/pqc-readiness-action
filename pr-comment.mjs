@@ -46,7 +46,7 @@ async function api(method, url, body) {
 
 /** Las familias presentes, leídas del propio CBOM: una sola fuente para el log y el comentario. */
 function familiesFromCbom() {
-  if (!CBOM || !fs.existsSync(CBOM)) return { vulnerable: [], resistant: [], review: [], limits: '' };
+  if (!CBOM || !fs.existsSync(CBOM)) return { vulnerable: [], resistant: [], review: [], limits: '', profiles: [], conflicts: null };
   try {
     const doc = JSON.parse(fs.readFileSync(CBOM, 'utf8'));
     const prop = (c, n) => (c.properties || []).find((p) => p.name === n)?.value;
@@ -74,13 +74,21 @@ function familiesFromCbom() {
       .filter((c) => Number(prop(c, 'fractalai:occurrences') || 0) > 0)
       .map((c) => ({ name: c.name, advisory: prop(c, 'fractalai:advisory') || '', sources: (prop(c, 'fractalai:advisory_sources') || '').split(' ').filter(Boolean) }));
     const limits = (doc.metadata?.properties || []).find((p) => p.name === 'fractalai:coverage_limits')?.value || '';
-    return { vulnerable, resistant, review, limits };
+    // Perfiles nacionales (v1.4.0): solo existen si el pase se corrio con `profile`. Sin ellos el
+    // comentario es exactamente el de v1.3.0.
+    const meta = doc.metadata?.properties || [];
+    const profiles = meta.filter((p) => p.name.startsWith('fractalai:profile:'))
+      .map((p) => { try { return { id: p.name.slice('fractalai:profile:'.length), ...JSON.parse(p.value) }; } catch { return null; } })
+      .filter(Boolean);
+    let conflicts = null;
+    try { conflicts = JSON.parse(meta.find((p) => p.name === 'fractalai:profile_conflicts')?.value || 'null'); } catch { conflicts = null; }
+    return { vulnerable, resistant, review, limits, profiles, conflicts };
   } catch {
-    return { vulnerable: [], resistant: [], review: [], limits: '' };
+    return { vulnerable: [], resistant: [], review: [], limits: '', profiles: [], conflicts: null };
   }
 }
 
-const { vulnerable, resistant, review, limits } = familiesFromCbom();
+const { vulnerable, resistant, review, limits, profiles, conflicts } = familiesFromCbom();
 const up = Number(INCREASED) || 0;
 const down = Number(DECREASED) || 0;
 const truncated = TRUNCATED === 'true';
@@ -119,6 +127,24 @@ for (const r of review) {
   lines.push('', `> **Under review (advisory, not counted):** ${r.name}. ${r.advisory}${links ? ` Sources: ${links}` : ''}`);
 }
 
+if (profiles.length) {
+  const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  lines.push('', '#### National profiles', '', '| Guide | Matches | Does not match | Requires decision |', '|---|---:|---:|---:|');
+  for (const p of profiles) lines.push(`| ${cell(p.name)} | ${p.tally?.matches ?? 0} | ${p.tally?.['does-not-match'] ?? 0} | ${p.tally?.decision ?? 0} |`);
+  const short = (s) => (s.length > 220 ? s.slice(0, 217) + '…' : s);
+  const nConf = conflicts ? (conflicts.subjects || []).length + (conflicts.hybrid || []).length : 0;
+  if (nConf) {
+    lines.push('', `**Conflicts between profiles (${nConf}).** The same finding is judged differently:`, '');
+    for (const h of (conflicts.hybrid || [])) {
+      lines.push(`- Hybrid ${h.use === 'kex' ? 'key establishment' : 'signatures'}: ${Object.entries(h.postures).map(([k, v]) => `${k} ${v}`).join(', ')}. ${cell(short(h.path))}`);
+    }
+    for (const c of (conflicts.subjects || []).slice(0, 8)) {
+      lines.push(`- ${c.subject}: ${Object.entries(c.outcomes).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
+    }
+  }
+  lines.push('', '<sub>Each outcome is tied to a verbatim quote of the guide, with section and link, in the CBOM and the written report. "Matches" means coincides with the quoted text: not compliance, not certification, not legal advice.</sub>');
+}
+
 if (truncated) {
   lines.push('', `> **This scan did not read everything.** ${limits} A clean result must not be read as clean.`);
 }
@@ -129,6 +155,9 @@ lines.push(
 );
 
 const body = lines.join('\n');
+
+// Solo para la bateria de pruebas: imprime el cuerpo y no toca la red.
+if (process.env.PQC_COMMENT_DRY_RUN === '1') { process.stdout.write(body + '\n'); process.exit(0); }
 
 // Reescribir el propio comentario si ya existe, para no apilar duplicados en cada push.
 const list = await api('GET', `/repos/${REPO}/issues/${PR}/comments?per_page=100`);

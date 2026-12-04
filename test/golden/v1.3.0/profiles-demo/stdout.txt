@@ -1,0 +1,19 @@
+
+  PQC Readiness Scan — quantum-vulnerable cryptography in this repository
+[2m  4 files scanned · CycloneDX CBOM written to cbom.json[0m
+
+[31m  2 quantum-vulnerable algorithm family(ies), 2 occurrence(s) in code:[0m
+
+  [31m✗[0m ECDSA — 1 occurrence(s) on 1 line(s)
+[2m      Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205).[0m
+[2m      legacy.js:2[0m
+
+  [31m✗[0m ECDH — 1 occurrence(s) on 1 line(s)
+[2m      Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition.[0m
+[2m      legacy.js:2[0m
+
+[32m  Already quantum-resistant: SHA-2, ML-KEM (FIPS 203), ML-DSA (FIPS 204), AES[0m
+
+[2m  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.[0m
+[2m  This inventory is free and runs entirely in your runner. Nothing was uploaded.[0m
+

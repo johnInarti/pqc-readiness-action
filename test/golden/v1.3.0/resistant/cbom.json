@@ -1,0 +1,144 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:b5cb5f97-72a5-4254-bd10-0220ffcf081b",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-03T19:01:39.351Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "bom-ref": "tool/pqc-readiness-scan",
+          "name": "pqc-readiness-scan",
+          "publisher": "FRACTAL AI S.A.S.",
+          "version": "1.3.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "fractalai:scope",
+        "value": "Static scan of manifests and source for quantum-vulnerable primitives. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. NOT a compliance certification."
+      },
+      {
+        "name": "fractalai:deadline",
+        "value": "NIST IR 8547: RSA/ECDSA/ECDH/DH/DSA deprecated after 2030, disallowed after 2035."
+      },
+      {
+        "name": "fractalai:files_scanned",
+        "value": "1"
+      },
+      {
+        "name": "fractalai:occurrences_total",
+        "value": "0"
+      },
+      {
+        "name": "fractalai:coverage_limits",
+        "value": "No cap was hit: every matching file under the scanned path was read."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/ml-dsa",
+      "name": "ML-DSA (FIPS 204)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 3,
+          "classicalSecurityLevel": 192
+        }
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "5"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/ml-kem",
+      "name": "ML-KEM (FIPS 203)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 3,
+          "classicalSecurityLevel": 192
+        }
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "4"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/sha2",
+      "name": "SHA-2",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        },
+        "oid": "2.16.840.1.101.3.4.2.1"
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        }
+      ]
+    }
+  ]
+}

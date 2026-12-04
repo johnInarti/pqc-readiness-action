@@ -1,0 +1,335 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "cnsa2",
+  "name": "NSA CNSA 2.0 (US national security systems)",
+  "country": "US",
+  "authority": "National Security Agency (NSA)",
+  "scope": "Applies to US National Security Systems (NSS) and their vendors; outside NSS it is a reference, not an obligation.",
+  "disclaimer": "Coincidence with the quoted NSA text, not NIAP validation and not CNSA 2.0 compliance.",
+  "sources": [
+    {
+      "id": "faq",
+      "title": "The Commercial National Security Algorithm Suite 2.0 and Quantum Computing FAQ",
+      "version": "U/OO/6072712-26 | PP-26-3194 | October 2026 Ver. 2.2",
+      "url": "https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF",
+      "read_on": "2026-12-03",
+      "note": "media.defense.gov answered 403 to automated clients; the PDF was read from the Internet Archive copy of this exact URL (snapshot 20261016052150)."
+    },
+    {
+      "id": "immediate",
+      "title": "Immediate Actions to Push Toward Post-Quantum (Cybersecurity Advisory)",
+      "version": "PP-26-4956 | December 2026 Ver 1.0",
+      "url": "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF",
+      "read_on": "2026-12-03",
+      "note": "Read from the Internet Archive copy of this exact URL (snapshot 20261203050913)."
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "permitted",
+      "cite": {
+        "source": "faq",
+        "section": "Hybrids and composites, p. 28",
+        "quote": "NSA has confidence in CNSA 2.0 algorithms and will not require NSS developers to use hybrid certified products for security purposes."
+      }
+    },
+    "signature": {
+      "posture": "permitted",
+      "cite": {
+        "source": "faq",
+        "section": "Hybrids and composites, p. 28",
+        "quote": "NSA has confidence in CNSA 2.0 algorithms and will not require NSS developers to use hybrid certified products for security purposes."
+      }
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-1024"
+      ],
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-KEM-1024 for all classification levels."
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-87"
+      ],
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-DSA-87 for all classification levels."
+      }
+    },
+    "firmware-signature": {
+      "accepts": [
+        "lms",
+        "xmss",
+        "ml-dsa-87"
+      ],
+      "cite": {
+        "source": "faq",
+        "section": "Q: Can I use HSS or XMSSMT from NIST SP 800-208?, p. 11",
+        "quote": "From NIST SP 800-208, NSA has only approved LMS and XMSS for use in NSS. The multi-tree algorithms HSS and XMSSMT are not allowed."
+      }
+    },
+    "symmetric": {
+      "accepts": [
+        "aes-256"
+      ],
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "Use 256-bit keys for all classification levels."
+      }
+    },
+    "hash": {
+      "accepts": [
+        "sha-384-512"
+      ],
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "Use SHA-384 or SHA-512 for all classification levels."
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem-1024",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-1024"
+      ],
+      "outcome": "matches",
+      "summary": "ML-KEM-1024 is the CNSA 2.0 key establishment for all classification levels.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-KEM-1024 for all classification levels."
+      }
+    },
+    {
+      "id": "ml-kem-lower",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "frodokem",
+        "classic-mceliece"
+      ],
+      "outcome": "does-not-match",
+      "summary": "CNSA 2.0 lists only ML-KEM-1024 for key establishment.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-KEM-1024 for all classification levels."
+      }
+    },
+    {
+      "id": "ml-kem-unspecified",
+      "use": "kex",
+      "subjects": [
+        "ml-kem"
+      ],
+      "outcome": "decision",
+      "summary": "ML-KEM is in CNSA 2.0 only as ML-KEM-1024; the parameter set is not visible here.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-KEM-1024 for all classification levels."
+      }
+    },
+    {
+      "id": "hybrid-1024",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-1024"
+      ],
+      "outcome": "decision",
+      "summary": "Uses ML-KEM-1024 with P-384; hybrids are not required, and only a hybrid solution NSA has identified counts. The December 2026 advisory says to follow RFC 10024 if a hybrid is needed.",
+      "cite": {
+        "source": "faq",
+        "section": "Hybrids and composites, p. 28",
+        "quote": "In these cases, where NSA worked with SDO and provided public guidance on hybrid use, only the hybrid solution identified by NSA would be considered “CNSA 2.0 compliant.”"
+      }
+    },
+    {
+      "id": "hybrid-768",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768"
+      ],
+      "outcome": "does-not-match",
+      "summary": "The post-quantum component is ML-KEM-768, which is not in CNSA 2.0 (ML-KEM-1024 only).",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-KEM-1024 for all classification levels."
+      }
+    },
+    {
+      "id": "ml-dsa-87",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-87"
+      ],
+      "outcome": "matches",
+      "summary": "ML-DSA-87 is the CNSA 2.0 signature for all classification levels.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-DSA-87 for all classification levels."
+      }
+    },
+    {
+      "id": "ml-dsa-lower",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44",
+        "ml-dsa-65"
+      ],
+      "outcome": "does-not-match",
+      "summary": "CNSA 2.0 lists only ML-DSA-87.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-DSA-87 for all classification levels."
+      }
+    },
+    {
+      "id": "ml-dsa-unspecified",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa"
+      ],
+      "outcome": "decision",
+      "summary": "ML-DSA is in CNSA 2.0 only as ML-DSA-87; the parameter set is not visible here.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "ML-DSA-87 for all classification levels."
+      }
+    },
+    {
+      "id": "slh-dsa",
+      "use": "signature",
+      "subjects": [
+        "slh-dsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "SLH-DSA is not part of CNSA 2.0.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: Can I use SLH-DSA (aka SPHINCS+) to sign software?, p. 11",
+        "quote": "While SLH-DSA is hash-based, it is not part of CNSA and is not approved for any use in NSS."
+      }
+    },
+    {
+      "id": "stateful-hbs",
+      "use": "firmware-signature",
+      "subjects": [
+        "lms",
+        "xmss"
+      ],
+      "outcome": "decision",
+      "summary": "LMS and XMSS are approved for software/firmware signing (LMS SHA-256/192 recommended), but the multi-tree HSS and XMSS^MT are not; the scan does not tell them apart reliably.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: Can I use HSS or XMSSMT from NIST SP 800-208?, p. 11",
+        "quote": "From NIST SP 800-208, NSA has only approved LMS and XMSS for use in NSS. The multi-tree algorithms HSS and XMSSMT are not allowed."
+      }
+    },
+    {
+      "id": "classical-suite",
+      "use": "classical",
+      "subjects": [
+        "rsa",
+        "ecdsa",
+        "ecdh",
+        "dh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Quantum-vulnerable (CNSA 1.0 at best); CNSA 2.0 is mandated for NSS by 31 December 2031, new acquisitions from 1 January 2027.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is NSA’s recommended timeframe for CNSA 2.0 adoption?, p. 17",
+        "quote": "By December 31, 2031, CNSA 2.0 algorithms are mandated for use, unless otherwise noted, to achieve full QR for NSS."
+      }
+    },
+    {
+      "id": "not-cnsa",
+      "use": "classical",
+      "subjects": [
+        "eddsa",
+        "x25519",
+        "dsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Not approved in CNSA 2.0 nor CNSA 1.0; the December 2026 advisory names them for the inventory.",
+      "cite": {
+        "source": "immediate",
+        "section": "Action 1, p. 1",
+        "quote": "Record which algorithms each system uses for key establishment, signatures, and certificates, particularly checking for algorithms not approved in CNSA 2.0 or CNSA 1.0 (e.g., DSA, elliptic curves other than P-384 or P-521 for ECDH or ECDSA, EdDSA, deprecated Diffie-Hellman groups, pairing-based cryptography)."
+      }
+    },
+    {
+      "id": "aes-256",
+      "use": "symmetric",
+      "subjects": [
+        "aes-256"
+      ],
+      "outcome": "matches",
+      "summary": "AES-256 is the CNSA 2.0 symmetric cipher.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "Use 256-bit keys for all classification levels."
+      }
+    },
+    {
+      "id": "aes-128",
+      "use": "symmetric",
+      "subjects": [
+        "aes-128"
+      ],
+      "outcome": "does-not-match",
+      "summary": "CNSA 2.0 requires 256-bit AES keys.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "Use 256-bit keys for all classification levels."
+      }
+    },
+    {
+      "id": "sha-384-512",
+      "use": "hash",
+      "subjects": [
+        "sha-384-512"
+      ],
+      "outcome": "matches",
+      "summary": "SHA-384 or SHA-512 is the CNSA 2.0 hash.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "Use SHA-384 or SHA-512 for all classification levels."
+      }
+    },
+    {
+      "id": "sha-256",
+      "use": "hash",
+      "subjects": [
+        "sha-256"
+      ],
+      "outcome": "decision",
+      "summary": "Not the CNSA 2.0 general-purpose hash (SHA-384/512), but SHA-256 is also used inside approved schemes (e.g. LMS SHA-256/192); the use decides.",
+      "cite": {
+        "source": "faq",
+        "section": "Q: What is the Commercial National Security Algorithm Suite 2.0 (CNSA 2.0)?, algorithm table, p. 7",
+        "quote": "Use SHA-384 or SHA-512 for all classification levels."
+      }
+    }
+  ]
+}

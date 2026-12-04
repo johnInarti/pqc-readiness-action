@@ -1,0 +1,213 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "nist-ir-8547",
+  "name": "NIST IR 8547 (final, Oct 2026)",
+  "country": "US",
+  "authority": "National Institute of Standards and Technology (NIST)",
+  "scope": "Transition schedule for NIST standards and guidelines; federal systems additionally follow OMB M-26-15 (earlier dates for high-impact systems).",
+  "disclaimer": "Coincidence with the quoted NIST text, not FIPS 140 validation and not compliance.",
+  "sources": [
+    {
+      "id": "ir8547",
+      "title": "NIST IR 8547, Transition to Post-Quantum Cryptography Standards",
+      "version": "Final, October 2026 (approved by the NIST Editorial Review Board on 2026-10-21; the November 2024 draft is withdrawn)",
+      "url": "https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf",
+      "read_on": "2026-12-03"
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "permitted",
+      "cite": {
+        "source": "ir8547",
+        "section": "§3.2, pp. 10-11",
+        "quote": "NIST leaves the decision to each specific application as to whether it can afford the implementation cost, performance reduction, and engineering complexity (including proper and independent security reviews) of a hybrid mode for key establishment or the use of dual signatures."
+      }
+    },
+    "signature": {
+      "posture": "permitted",
+      "cite": {
+        "source": "ir8547",
+        "section": "§3.2.2, p. 12",
+        "quote": "Existing NIST standards and guidelines accommodate their use provided that at least one component digital signature algorithm is NIST-approved."
+      }
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2 and Table 5, p. 17",
+        "quote": "At this time, ML-KEM is the only approved post-quantum key-establishment scheme based on public-key cryptography. NIST recommends using ML-KEM-768 as the default parameter set, as it provides a large security margin at a reasonable performance cost."
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa",
+        "slh-dsa"
+      ],
+      "cite": {
+        "source": "ir8547",
+        "section": "§2.1.1, p. 3",
+        "quote": "FIPS 204 and 205 each specify quantum-resistant digital signature schemes."
+      }
+    },
+    "firmware-signature": {
+      "accepts": [
+        "lms",
+        "xmss",
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa",
+        "slh-dsa"
+      ],
+      "cite": {
+        "source": "ir8547",
+        "section": "§2.1.1, p. 3",
+        "quote": "Due to this need to maintain state, which requires strict operational controls to track signature indices across distributed systems, stateful HBS schemes are not intended for general use but may be useful for applications like software and firmware signing."
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "outcome": "matches",
+      "summary": "ML-KEM (FIPS 203) is the approved post-quantum key establishment; all three parameter sets are listed in Table 5, ML-KEM-768 is the recommended default.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2 and Table 5, p. 17",
+        "quote": "At this time, ML-KEM is the only approved post-quantum key-establishment scheme based on public-key cryptography. NIST recommends using ML-KEM-768 as the default parameter set, as it provides a large security margin at a reasonable performance cost."
+      }
+    },
+    {
+      "id": "hybrid-kex",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768",
+        "hybrid-kex-1024"
+      ],
+      "outcome": "matches",
+      "summary": "A hybrid (composite) key establishment with ML-KEM is allowed, even when the other component is classical.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§3.2.1, p. 11",
+        "quote": "The generic composite key-establishment technique is allowed, even if T is derived from an unapproved source (including a disallowed algorithm)."
+      }
+    },
+    {
+      "id": "other-kem",
+      "use": "kex",
+      "subjects": [
+        "frodokem",
+        "classic-mceliece"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Not a NIST-approved key-establishment scheme: ML-KEM is the only one today.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2, p. 17",
+        "quote": "At this time, ML-KEM is the only approved post-quantum key-establishment scheme based on public-key cryptography."
+      }
+    },
+    {
+      "id": "pq-signatures",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa",
+        "slh-dsa"
+      ],
+      "outcome": "matches",
+      "summary": "ML-DSA (FIPS 204) and SLH-DSA (FIPS 205) are the approved post-quantum signatures (Table 3).",
+      "cite": {
+        "source": "ir8547",
+        "section": "§2.1.1, p. 3",
+        "quote": "FIPS 204 and 205 each specify quantum-resistant digital signature schemes."
+      }
+    },
+    {
+      "id": "stateful-hbs",
+      "use": "firmware-signature",
+      "subjects": [
+        "lms",
+        "xmss"
+      ],
+      "outcome": "decision",
+      "summary": "Approved (SP 800-208) but not for general use: it fits software and firmware signing with strict state management, which a static scan cannot verify.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§2.1.1, p. 3",
+        "quote": "Due to this need to maintain state, which requires strict operational controls to track signature indices across distributed systems, stateful HBS schemes are not intended for general use but may be useful for applications like software and firmware signing."
+      }
+    },
+    {
+      "id": "classical",
+      "use": "classical",
+      "subjects": [
+        "rsa",
+        "ecdsa",
+        "eddsa",
+        "dsa",
+        "ecdh",
+        "x25519",
+        "dh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Quantum-vulnerable public-key cryptography: deprecated after 2030, disallowed after 2035 (Tables 2 and 4); federal high-impact systems earlier (key establishment by 31 Dec 2030).",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.2, p. 17",
+        "quote": "Similar to the transition for digital signature algorithms, NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035."
+      }
+    },
+    {
+      "id": "symmetric",
+      "use": "symmetric",
+      "subjects": [
+        "aes-128",
+        "aes-256"
+      ],
+      "outcome": "matches",
+      "summary": "Approved symmetric primitives with at least 128 bits of classical security meet at least Category 1; no transition away is expected.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§4.1.3, p. 18",
+        "quote": "In particular, all NIST-approved symmetric primitives that provide at least 128 bits of classical security are believed to meet the requirements of at least Category 1 security within the system of five security strength categories for evaluating parameter sets in the NIST PQC standardization process (see Table 1)."
+      }
+    },
+    {
+      "id": "hash",
+      "use": "hash",
+      "subjects": [
+        "sha-256",
+        "sha-384-512"
+      ],
+      "outcome": "matches",
+      "summary": "SHA-2 hash functions are part of the symmetric standards NIST does not expect to transition away from.",
+      "cite": {
+        "source": "ir8547",
+        "section": "§2.1.3, p. 5",
+        "quote": "NIST does not expect to need to transition away from these standards as part of the PQC migration."
+      }
+    }
+  ]
+}

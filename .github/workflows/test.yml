@@ -144,6 +144,23 @@ jobs:
           grep -q "not a compliance certification" out/PQC-REPORT.md
           echo "el informe lleva sus limites"
 
+      - name: 'Perfiles nacionales: la entrada `profile` llega al escaner'
+        id: prof
+        uses: ./
+        with:
+          path: test/fixtures/profiles-demo
+          output: out/prof.json
+          profile: 'cnsa2,bsi,asd-ism'
+          report: out/PROF-REPORT.md
+          sarif: ''
+      - shell: bash
+        env: { CONFLICTS: '${{ steps.prof.outputs.profile-conflicts }}' }
+        run: |
+          set -euo pipefail
+          test "$CONFLICTS" -gt 0 || { echo "::error::sin conflictos entre perfiles"; exit 1; }
+          grep -q "Conflicts between profiles" out/PROF-REPORT.md
+          grep -q "Not legal advice" out/PROF-REPORT.md
+
       - name: 'Puerta de corte: fail-on-findings debe fallar el pase'
         id: gate
         continue-on-error: true
@@ -168,6 +185,7 @@ jobs:
           node scan.mjs --path=test/fixtures/vulnerable --output=cbom-vuln.json
           node scan.mjs --path=test/fixtures/resistant  --output=cbom-clean.json
           node scan.mjs --path=.                        --output=cbom-self.json
+          node scan.mjs --path=test/fixtures/profiles-demo --output=cbom-prof.json --profile=all
 
       - name: Generar tambien el SARIF y el informe
         run: |
@@ -217,7 +235,7 @@ jobs:
           assert 'date-time' in fc.checkers, 'date-time no registrado: la validacion seria incompleta'
           V = jsonschema.Draft7Validator(schema, format_checker=fc)
           bad = False
-          for f in ('cbom-vuln.json', 'cbom-clean.json', 'cbom-self.json'):
+          for f in ('cbom-vuln.json', 'cbom-clean.json', 'cbom-self.json', 'cbom-prof.json'):
               errs = sorted(V.iter_errors(json.load(open(f))), key=lambda e: list(e.path))
               if errs:
                   bad = True

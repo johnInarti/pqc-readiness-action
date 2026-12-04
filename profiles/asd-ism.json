@@ -1,0 +1,332 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "asd-ism",
+  "name": "ASD ISM (Australia)",
+  "country": "AU",
+  "authority": "Australian Signals Directorate (ASD)",
+  "scope": "Information Security Manual controls for Australian government systems (NC, OS, P; S/TS have further controls); widely used as a reference beyond government.",
+  "disclaimer": "Coincidence with the quoted ISM text, not an ASD assessment or IRAP finding.",
+  "sources": [
+    {
+      "id": "ism",
+      "title": "Information Security Manual (ISM), Guidelines for cryptography",
+      "version": "December 2026",
+      "url": "https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf",
+      "read_on": "2026-12-03",
+      "note": "Page numbers are the printed page numbers of this PDF. HTML chapter: https://www.cyber.gov.au/ism/2026-12/guidelines-for-cryptography"
+    },
+    {
+      "id": "planning",
+      "title": "Planning for post-quantum cryptography",
+      "version": "September 2025",
+      "url": "https://www.cyber.gov.au/publication/planning-for-post-quantum-cryptography",
+      "read_on": "2026-12-03"
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "not-recommended",
+      "cite": {
+        "source": "ism",
+        "section": "Post-quantum traditional hybrid schemes, p. 253",
+        "quote": "The use of post-quantum traditional hybrid schemes is not recommended; however, it is not prohibited."
+      }
+    },
+    "signature": {
+      "posture": "not-recommended",
+      "cite": {
+        "source": "ism",
+        "section": "Post-quantum traditional hybrid schemes, p. 253",
+        "quote": "The use of post-quantum traditional hybrid schemes is not recommended; however, it is not prohibited."
+      }
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-1024"
+      ],
+      "cite": {
+        "source": "ism",
+        "section": "Transitioning to post-quantum cryptography, ISM-1917, p. 253",
+        "quote": "The development and procurement of new cryptographic equipment, applications and libraries ensures support for the use of ML-DSA-87, ML-KEM-1024, SHA-384, SHA-512 and AES-256 by no later than 2030."
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-87"
+      ],
+      "cite": {
+        "source": "ism",
+        "section": "Transitioning to post-quantum cryptography, ISM-1917, p. 253",
+        "quote": "The development and procurement of new cryptographic equipment, applications and libraries ensures support for the use of ML-DSA-87, ML-KEM-1024, SHA-384, SHA-512 and AES-256 by no later than 2030."
+      }
+    },
+    "firmware-signature": {
+      "accepts": [
+        "ml-dsa-87"
+      ],
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Digital Signature Algorithm, ISM-1991, p. 250",
+        "quote": "When using ML-DSA for digital signatures, ML-DSA-65 or ML-DSA-87 is used, preferably ML-DSA-87."
+      }
+    },
+    "symmetric": {
+      "accepts": [
+        "aes-256"
+      ],
+      "cite": {
+        "source": "ism",
+        "section": "Using symmetric cryptographic algorithms, ISM-1769, p. 252",
+        "quote": "When using AES for encryption, AES-128, AES-192 or AES-256 is used, preferably AES-256."
+      }
+    },
+    "hash": {
+      "accepts": [
+        "sha-384-512"
+      ],
+      "cite": {
+        "source": "ism",
+        "section": "Using Secure Hashing Algorithms, ISM-1766, p. 251",
+        "quote": "When using SHA-2 for hashing, an output size of at least 224 bits is used, preferably SHA-384 or SHA-512."
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem-1024",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-1024"
+      ],
+      "outcome": "matches",
+      "summary": "Approved, and the preferred parameter set (ISM-1995).",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Key Encapsulation Mechanism, ISM-1995, p. 251",
+        "quote": "When using ML-KEM for encapsulating encryption session keys (and similar keys), ML-KEM-768 or ML-KEM-1024 is used, preferably ML-KEM-1024."
+      }
+    },
+    {
+      "id": "ml-kem-768",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-768"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Approved today, but not approved beyond 2030.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250",
+        "quote": "For interoperability and maintainability reasons, ML-KEM-768 will not be approved beyond 2030."
+      }
+    },
+    {
+      "id": "ml-kem-512",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Only ML-KEM-768 and ML-KEM-1024 are approved.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250",
+        "quote": "The use of ML-KEM-768 and ML-KEM-1024 is approved."
+      }
+    },
+    {
+      "id": "ml-kem-unspecified",
+      "use": "kex",
+      "subjects": [
+        "ml-kem"
+      ],
+      "outcome": "decision",
+      "summary": "Approved only as ML-KEM-768 (until 2030) or ML-KEM-1024; the parameter set is not visible here.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250",
+        "quote": "The use of ML-KEM-768 and ML-KEM-1024 is approved."
+      }
+    },
+    {
+      "id": "hybrid-1024",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-1024"
+      ],
+      "outcome": "decision",
+      "summary": "Hybrids are not recommended but not prohibited; ML-KEM-1024 is approved, so ISM-1996 (at least one approved component) can be met.",
+      "cite": {
+        "source": "ism",
+        "section": "Post-quantum traditional hybrid schemes, p. 253",
+        "quote": "The use of post-quantum traditional hybrid schemes is not recommended; however, it is not prohibited."
+      }
+    },
+    {
+      "id": "hybrid-768",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Hybrid is not recommended, and its post-quantum component, ML-KEM-768, is not approved beyond 2030.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Key Encapsulation Mechanism, p. 250",
+        "quote": "For interoperability and maintainability reasons, ML-KEM-768 will not be approved beyond 2030."
+      }
+    },
+    {
+      "id": "ml-dsa-87",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-87"
+      ],
+      "outcome": "matches",
+      "summary": "Approved, and the preferred parameter set (ISM-1991).",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Digital Signature Algorithm, ISM-1991, p. 250",
+        "quote": "When using ML-DSA for digital signatures, ML-DSA-65 or ML-DSA-87 is used, preferably ML-DSA-87."
+      }
+    },
+    {
+      "id": "ml-dsa-65",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-65"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Approved today, but not approved beyond 2030.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Digital Signature Algorithm, p. 250",
+        "quote": "For interoperability and maintainability reasons, ML-DSA-65 will not be approved beyond 2030."
+      }
+    },
+    {
+      "id": "ml-dsa-44",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Only ML-DSA-65 and ML-DSA-87 are approved.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Digital Signature Algorithm, p. 250",
+        "quote": "The use of ML-DSA-65 and ML-DSA-87 is approved."
+      }
+    },
+    {
+      "id": "ml-dsa-unspecified",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa"
+      ],
+      "outcome": "decision",
+      "summary": "Approved only as ML-DSA-65 (until 2030) or ML-DSA-87; the parameter set is not visible here.",
+      "cite": {
+        "source": "ism",
+        "section": "Using the Module-Lattice-Based Digital Signature Algorithm, p. 250",
+        "quote": "The use of ML-DSA-65 and ML-DSA-87 is approved."
+      }
+    },
+    {
+      "id": "not-listed",
+      "use": "classical",
+      "subjects": [
+        "slh-dsa",
+        "lms",
+        "xmss",
+        "frodokem",
+        "classic-mceliece",
+        "eddsa",
+        "x25519",
+        "dsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Not among the ASD-approved cryptographic algorithms (AACAs) the ISM lists: DH, ECDH, ECDSA, ML-DSA, ML-KEM, RSA, SHA-2, AES. High assurance algorithms are not published.",
+      "cite": {
+        "source": "ism",
+        "section": "Cryptographic algorithms, ISM-0471, p. 247",
+        "quote": "Only AACAs or high assurance cryptographic algorithms are used by cryptographic equipment, applications and libraries."
+      }
+    },
+    {
+      "id": "classical",
+      "use": "classical",
+      "subjects": [
+        "rsa",
+        "ecdsa",
+        "ecdh",
+        "dh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Approved today; ASD recommends ceasing traditional asymmetric cryptography by the end of 2030 (each is 'not approved beyond 2030' in the ISM).",
+      "cite": {
+        "source": "planning",
+        "section": "Planning for post-quantum cryptography",
+        "quote": "In the ISM, ASD recommends ceasing the use of traditional asymmetric cryptography by the end of 2030."
+      }
+    },
+    {
+      "id": "aes-256",
+      "use": "symmetric",
+      "subjects": [
+        "aes-256"
+      ],
+      "outcome": "matches",
+      "summary": "AES-256 is the preferred key size.",
+      "cite": {
+        "source": "ism",
+        "section": "Using symmetric cryptographic algorithms, ISM-1769, p. 252",
+        "quote": "When using AES for encryption, AES-128, AES-192 or AES-256 is used, preferably AES-256."
+      }
+    },
+    {
+      "id": "aes-128",
+      "use": "symmetric",
+      "subjects": [
+        "aes-128"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Approved today, not approved beyond 2030.",
+      "cite": {
+        "source": "ism",
+        "section": "Using symmetric cryptographic algorithms, p. 252",
+        "quote": "For interoperability and maintainability reasons, AES-128 and AES-192 will not be approved beyond 2030."
+      }
+    },
+    {
+      "id": "sha-384-512",
+      "use": "hash",
+      "subjects": [
+        "sha-384-512"
+      ],
+      "outcome": "matches",
+      "summary": "SHA-384 or SHA-512 is preferred.",
+      "cite": {
+        "source": "ism",
+        "section": "Using Secure Hashing Algorithms, ISM-1766, p. 251",
+        "quote": "When using SHA-2 for hashing, an output size of at least 224 bits is used, preferably SHA-384 or SHA-512."
+      }
+    },
+    {
+      "id": "sha-256",
+      "use": "hash",
+      "subjects": [
+        "sha-256"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Approved today, not approved beyond 2030.",
+      "cite": {
+        "source": "ism",
+        "section": "Using Secure Hashing Algorithms, p. 251",
+        "quote": "For interoperability and maintainability reasons, SHA-224 and SHA-256 will not be approved beyond 2030."
+      }
+    }
+  ]
+}

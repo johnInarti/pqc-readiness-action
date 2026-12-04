@@ -92,6 +92,17 @@ inputs:
     required: false
     default: 'false'
 
+  profile:
+    description: >-
+      National post-quantum migration profiles to evaluate the findings against, comma-separated
+      (for example `cnsa2,bsi,ncsc`), or `all`. Each rule of a profile is tied to a verbatim quote
+      from the official guide, with URL and section. Adds a per-profile table (matches / does not
+      match / requires decision) and a "Conflicts between profiles" section to the report, the
+      pull-request comment, the job summary, the CBOM and SARIF. Never a compliance certification.
+      Empty (the default) leaves every output exactly as in v1.3.0.
+    required: false
+    default: ''
+
   token:
     description: 'Token used only for uploading SARIF and posting the pull-request comment. Defaults to the job token.'
     required: false
@@ -116,6 +127,9 @@ outputs:
   truncated:
     description: 'true when the scan could not read everything, so a clean result must not be read as clean.'
     value: ${{ steps.scan.outputs.truncated }}
+  profile-conflicts:
+    description: 'Only when `profile` lists two or more profiles: number of detected algorithms (plus the hybrid posture, if it differs) on which the selected national guides disagree.'
+    value: ${{ steps.scan.outputs.profile-conflicts }}
   advisories:
     description: 'Number of post-quantum algorithm families found in code whose status is under review (today: FN-DSA / Falcon). An advisory only: it never adds to findings, the badge, the baseline or any gate.'
     value: ${{ steps.scan.outputs.advisories }}
@@ -143,6 +157,7 @@ runs:
         PQC_FAIL_ON_INCREASE: ${{ inputs.fail-on-increase }}
         PQC_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
         PQC_SEAL: ${{ inputs.seal }}
+        PQC_PROFILE: ${{ inputs.profile }}
       run: node "$PQC_ACTION_PATH/scan.mjs"
 
     # Subida a code scanning por la API y no con github/codeql-action/upload-sarif, por una razón

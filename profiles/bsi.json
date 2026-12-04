@@ -1,0 +1,296 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "bsi",
+  "name": "BSI TR-02102-1 (Germany)",
+  "country": "DE",
+  "authority": "Bundesamt für Sicherheit in der Informationstechnik (BSI)",
+  "scope": "Technical recommendations of the German Federal Office for Information Security; the joint BMDS/BMI/BSI guideline of September 2026 points to TR-02102 for the algorithms.",
+  "disclaimer": "Coincidence with the quoted BSI text, not a BSI certification or approval.",
+  "sources": [
+    {
+      "id": "tr02102",
+      "title": "BSI TR-02102-1, Cryptographic Mechanisms: Recommendations and Key Lengths",
+      "version": "Version 2026-01 (as of January 23, 2026)",
+      "url": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile",
+      "read_on": "2026-12-03"
+    },
+    {
+      "id": "leitlinie",
+      "title": "Nationale Umsetzung der EU-Roadmap zur Umstellung auf Post-Quanten-Kryptografie – Gemeinsame Leitlinie von BMDS, BMI und BSI",
+      "version": "11 September 2026 (announced by BSI on 12 October 2026)",
+      "url": "https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Krypto/Leitlinie-Umstellung-PQC.pdf?__blob=publicationFile&v=3",
+      "read_on": "2026-12-03"
+    },
+    {
+      "id": "mceliece",
+      "title": "Hinweise zu aktuellen Entwicklungen um Classic McEliece",
+      "version": "Stand: 29.09.2026",
+      "url": "https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Krypto/Hinweis_Classic_McEliece.pdf?__blob=publicationFile&v=2",
+      "read_on": "2026-12-03"
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "recommended",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.1, p. 28",
+        "quote": "The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method."
+      }
+    },
+    "signature": {
+      "posture": "recommended",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4, p. 54",
+        "quote": "This Technical Guideline recommends the use of a quantum-safe signature scheme only in combination with a classic signature scheme."
+      }
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-768",
+        "ml-kem-1024",
+        "frodokem"
+      ],
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.4.3 and Table 2.7, p. 38",
+        "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 (see Table 2.7) from [110] is considered cryptographically suitable for the long-term protection of confidential information at the security level targeted in this Technical Guideline."
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "slh-dsa"
+      ],
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4.2 and Table 5.7, p. 55",
+        "quote": "This Technical Guideline recommends the “hedged”-variant of ML-DSA and all parameter sets according to NIST Security Strength Categories 3 and 5 from [111], i.e."
+      }
+    },
+    "firmware-signature": {
+      "accepts": [
+        "lms",
+        "xmss",
+        "slh-dsa",
+        "ml-dsa-65",
+        "ml-dsa-87"
+      ],
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4.3, p. 56",
+        "quote": "Therefore, stateful signature schemes are only recommended in the special scenarios in which secure and error-free state management can be guaranteed. One such special scenario is, for example, the signing of software and firmware updates; see also [114]."
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem-3-5",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-768",
+        "ml-kem-1024"
+      ],
+      "outcome": "decision",
+      "summary": "Listed (Table 2.7), but recommended in hybrid form only; the scan cannot see whether this use is combined with a classical exchange.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.1, p. 28",
+        "quote": "The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method."
+      }
+    },
+    {
+      "id": "ml-kem-512",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Only the Category 3 and 5 parameter sets (ML-KEM-768, ML-KEM-1024) are listed; ML-KEM-512 is not.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.4.3 and Table 2.7, p. 38",
+        "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 (see Table 2.7) from [110] is considered cryptographically suitable for the long-term protection of confidential information at the security level targeted in this Technical Guideline."
+      }
+    },
+    {
+      "id": "ml-kem-unspecified",
+      "use": "kex",
+      "subjects": [
+        "ml-kem"
+      ],
+      "outcome": "decision",
+      "summary": "Listed only as ML-KEM-768 or ML-KEM-1024, in hybrid form; neither the parameter set nor the combination is visible here.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.4.3 and Table 2.7, p. 38",
+        "quote": "ML-KEM with the parameter sets corresponding to NIST Security Strength Categories 3 and 5 (see Table 2.7) from [110] is considered cryptographically suitable for the long-term protection of confidential information at the security level targeted in this Technical Guideline."
+      }
+    },
+    {
+      "id": "hybrid-kex",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768",
+        "hybrid-kex-1024"
+      ],
+      "outcome": "matches",
+      "summary": "ML-KEM-768 or ML-KEM-1024 combined with a classical exchange: the hybrid form TR-02102-1 asks for.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.1, p. 28",
+        "quote": "The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form, i.e., in a suitable combination with a classical method."
+      }
+    },
+    {
+      "id": "frodokem",
+      "use": "kex",
+      "subjects": [
+        "frodokem"
+      ],
+      "outcome": "decision",
+      "summary": "Listed only as FrodoKEM-976 and FrodoKEM-1344, and in hybrid form; the scan cannot see the parameter set or the combination.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.4.1 and Table 2.5, p. 38",
+        "quote": "FrodoKEM-976 and FrodoKEM-1344, see [4, Section 2.5]."
+      }
+    },
+    {
+      "id": "classic-mceliece",
+      "use": "kex",
+      "subjects": [
+        "classic-mceliece"
+      ],
+      "outcome": "decision",
+      "summary": "Still listed in TR-02102-1 (2026-01), but BSI's September 2026 note says not to use it in new developments: decide whether this is existing or new.",
+      "cite": {
+        "source": "mceliece",
+        "section": "p. 1",
+        "quote": "In Neuentwicklungen und bei der Planung neuer kryptographischer Anwendungen sollte Classic McEliece derzeit nicht mehr verwendet werden."
+      }
+    },
+    {
+      "id": "ml-dsa-3-5",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-65",
+        "ml-dsa-87"
+      ],
+      "outcome": "decision",
+      "summary": "Listed (Table 5.7, hedged variant), but recommended only in combination with a classical signature; the scan cannot see the combination.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4, p. 54",
+        "quote": "This Technical Guideline recommends the use of a quantum-safe signature scheme only in combination with a classic signature scheme."
+      }
+    },
+    {
+      "id": "ml-dsa-44",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Only the Category 3 and 5 parameter sets (ML-DSA-65, ML-DSA-87) are listed; ML-DSA-44 is not.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4.2 and Table 5.7, p. 55",
+        "quote": "This Technical Guideline recommends the “hedged”-variant of ML-DSA and all parameter sets according to NIST Security Strength Categories 3 and 5 from [111], i.e."
+      }
+    },
+    {
+      "id": "ml-dsa-unspecified",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa"
+      ],
+      "outcome": "decision",
+      "summary": "Listed only as ML-DSA-65 or ML-DSA-87, combined with a classical signature; neither the parameter set nor the combination is visible here.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4.2 and Table 5.7, p. 55",
+        "quote": "This Technical Guideline recommends the “hedged”-variant of ML-DSA and all parameter sets according to NIST Security Strength Categories 3 and 5 from [111], i.e."
+      }
+    },
+    {
+      "id": "slh-dsa",
+      "use": "signature",
+      "subjects": [
+        "slh-dsa"
+      ],
+      "outcome": "decision",
+      "summary": "Hash-based signatures may be used alone, but only the 192- and 256-bit SLH-DSA parameter sets are listed (Table 5.6), which the scan does not distinguish.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4, p. 54",
+        "quote": "hash-based signatures can, provided that the implementation security of stateful and stateless hash-based mechanisms is carefully considered, in principle also be used alone (i.e. not in hybrid form)"
+      }
+    },
+    {
+      "id": "stateful-hbs",
+      "use": "firmware-signature",
+      "subjects": [
+        "lms",
+        "xmss"
+      ],
+      "outcome": "decision",
+      "summary": "Recommended only where secure, error-free state management is guaranteed, such as software and firmware update signing; not visible to a static scan.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.4.3, p. 56",
+        "quote": "Therefore, stateful signature schemes are only recommended in the special scenarios in which secure and error-free state management can be guaranteed. One such special scenario is, for example, the signing of software and firmware updates; see also [114]."
+      }
+    },
+    {
+      "id": "classical-kex",
+      "use": "classical",
+      "subjects": [
+        "ecdh",
+        "x25519",
+        "dh",
+        "rsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Classical key agreement used on its own is recommended only until the end of 2031 (RSA signatures: until 2035, §5.3.1). Beyond that only together with a quantum-safe KEM.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.1, p. 28",
+        "quote": "The sole use of classic key agreement mechanisms is only recommended until the end of 2031,"
+      }
+    },
+    {
+      "id": "classical-signature",
+      "use": "classical",
+      "subjects": [
+        "ecdsa",
+        "eddsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Classical signatures are recommended only until the end of 2035.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§2.1, p. 28",
+        "quote": "Based on current knowledge, the use of classic signature mechanisms is therefore only recommended until the end of 2035."
+      }
+    },
+    {
+      "id": "dsa",
+      "use": "classical",
+      "subjects": [
+        "dsa"
+      ],
+      "outcome": "does-not-match",
+      "summary": "DSA is recommended only until 2029.",
+      "cite": {
+        "source": "tr02102",
+        "section": "§5.3.2, Remark 5.5, p. 53",
+        "quote": "The use of the DSA signature method is in this Technical Guideline only recommended until 2029 due to its low prevalence and the discontinuation in [109]."
+      }
+    }
+  ]
+}

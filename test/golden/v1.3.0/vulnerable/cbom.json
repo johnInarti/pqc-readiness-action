@@ -1,0 +1,321 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:95b4c4f0-189e-4f09-89f2-972576ea30c9",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-03T19:01:39.294Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "bom-ref": "tool/pqc-readiness-scan",
+          "name": "pqc-readiness-scan",
+          "publisher": "FRACTAL AI S.A.S.",
+          "version": "1.3.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "fractalai:scope",
+        "value": "Static scan of manifests and source for quantum-vulnerable primitives. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. NOT a compliance certification."
+      },
+      {
+        "name": "fractalai:deadline",
+        "value": "NIST IR 8547: RSA/ECDSA/ECDH/DH/DSA deprecated after 2030, disallowed after 2035."
+      },
+      {
+        "name": "fractalai:files_scanned",
+        "value": "1"
+      },
+      {
+        "name": "fractalai:occurrences_total",
+        "value": "5"
+      },
+      {
+        "name": "fractalai:coverage_limits",
+        "value": "No cap was hit: every matching file under the scanned path was read."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/rsa",
+      "name": "RSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "encrypt",
+            "decrypt",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "legacy.js",
+            "line": 3
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "harvest"
+        },
+        {
+          "name": "fractalai:why_now",
+          "value": "If any of these sites is key transport, traffic captured today is decryptable later. A static scan cannot tell transport from signing, so this is treated as retroactive exposure."
+        },
+        {
+          "name": "fractalai:why",
+          "value": "Signature and key transport. Deprecated after 2030, disallowed after 2035 (NIST IR 8547). Replace signatures with ML-DSA (FIPS 204), key transport with ML-KEM (FIPS 203)."
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/ecdsa",
+      "name": "ECDSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.10045.4.3.2"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "legacy.js",
+            "line": 4
+          },
+          {
+            "location": "legacy.js",
+            "line": 5
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "deadline"
+        },
+        {
+          "name": "fractalai:why_now",
+          "value": "Signatures made today cannot be forged retroactively. The risk arrives at the deadline, and earlier for artefacts whose validity must outlive it: firmware, trust roots, code signing."
+        },
+        {
+          "name": "fractalai:why",
+          "value": "Elliptic-curve signature. Deprecated after 2030, disallowed after 2035. Replace with ML-DSA (FIPS 204) or SLH-DSA (FIPS 205)."
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "2"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "2"
+        },
+        {
+          "name": "fractalai:mentions_not_counted",
+          "value": "2 in comments, 0 in documentation, 0 in test material, 0 in lines that forbid or remove the algorithm. Reported for completeness; excluded from the occurrence count."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/ecdh",
+      "name": "ECDH",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.3.132.1.12"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "legacy.js",
+            "line": 4
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "harvest"
+        },
+        {
+          "name": "fractalai:why_now",
+          "value": "Harvest now, decrypt later. Traffic an adversary records today is decryptable once a quantum computer exists, so migrating in 2029 does not repair 2026 traffic."
+        },
+        {
+          "name": "fractalai:why",
+          "value": "Key agreement. Harvest-now-decrypt-later applies: traffic captured today can be decrypted once a quantum computer exists. Replace with ML-KEM (FIPS 203), hybrid during transition."
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/eddsa",
+      "name": "Ed25519 / Ed448 (EdDSA)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.3.101.112"
+      },
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "legacy.js",
+            "line": 6
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "deadline"
+        },
+        {
+          "name": "fractalai:why_now",
+          "value": "Signatures made today cannot be forged retroactively. The risk arrives at the deadline, and earlier for long-lived artefacts."
+        },
+        {
+          "name": "fractalai:why",
+          "value": "Edwards-curve signature. Same quantum exposure as ECDSA. Replace with ML-DSA (FIPS 204)."
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:mentions_not_counted",
+          "value": "1 in comments, 0 in documentation, 0 in test material, 0 in lines that forbid or remove the algorithm. Reported for completeness; excluded from the occurrence count."
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/sha2",
+      "name": "SHA-2",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "digest"
+          ]
+        },
+        "oid": "2.16.840.1.101.3.4.2.1"
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        }
+      ]
+    }
+  ]
+}

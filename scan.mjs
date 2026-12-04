@@ -49,13 +49,30 @@ const BASELINE_RAW = input('PQC_BASELINE', 'baseline', '');
 const FAIL_ON_INCREASE = input('PQC_FAIL_ON_INCREASE', 'fail-on-increase', 'false') === 'true';
 const WRITE_BASELINE = input('PQC_WRITE_BASELINE', 'write-baseline', 'false') === 'true';
 /**
+ * Perfiles nacionales (v1.4.0). Vacio = comportamiento de v1.3.0 intacto: el modulo de perfiles ni
+ * siquiera se importa, y la bateria compara byte a byte contra salidas congeladas de v1.3.0.
+ */
+const PROFILE_RAW = input('PQC_PROFILE', 'profile', '');
+let PROFILES = null;   // { mod, list }
+if (PROFILE_RAW.trim()) {
+  const mod = await import('./profiles.mjs');
+  try {
+    const ids = mod.parseProfileList(PROFILE_RAW);
+    if (!ids.length) throw new Error('no profile id given');
+    PROFILES = { mod, list: mod.loadProfiles(ids) };
+  } catch (e) {
+    console.error(`  profile: ${String(e.message).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')}`);
+    process.exit(2);
+  }
+}
+/**
  * Destino del sellado. La variable de entorno existe para poder probar contra un servidor local,
  * pero en Actions el `env` de un workflow o de un workflow reutilizable que no controlas se hereda
  * hacia abajo: sin restringirla, alguien podía redirigir el sellado a otro host, en texto claro, y
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.3.0';
+const TOOL_VERSION = '1.4.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -376,7 +393,7 @@ const MAX_LOCATIONS = 200;
  * apoyará en una cobertura que nunca existió.
  */
 const skipped = { fileCap: false, depthCap: 0, tooBig: 0, unreadable: 0, skippedDirs: new Set(),
-  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, inventoryDoc: 0 };
+  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, inventoryDoc: 0, profileDoc: 0 };
 
 /** Rutas que este propio pase escribe. Se saltan siempre, pase lo que pase. */
 const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OUT].filter(Boolean).map((x) => path.resolve(x)));
@@ -385,6 +402,8 @@ const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OU
 // copiado a otra carpeta, seguia envenenando el barrido porque lleva dentro los identificadores de
 // las familias ("rsa", "ecdsa"). El nombre es una convencion; el contenido es un hecho.
 const IS_INVENTORY_DOC = /"bomFormat"\s*:\s*"CycloneDX"|sarif-schema-2\.1\.0|"\$schema"\s*:\s*"[^"]*sarif|"tool"\s*:\s*"pqc-readiness-scan"/i;
+/** Un perfil nacional de esta accion (v1.4.0): datos que CITAN guias, no sitios de criptografia. */
+const IS_PROFILE_DOC = /"kind"\s*:\s*"pqc-readiness-scan national profile"/;
 
 function walk(dir, acc = [], depth = 0) {
   if (acc.length >= MAX_FILES) { skipped.fileCap = true; return acc; }
@@ -437,6 +456,7 @@ const files = walk(ROOT);
 const found = new Map();      // id -> {def,name,why,hits:[],code,comment,test,negated,lines}
 const resistant = new Map();  // id -> {def,name,count}
 const review = new Map();     // id -> {def,name,hits:[],code,comment,doc,test,negated,codeLines,truncated}
+const profileCounts = {};     // solo con perfiles: conjuntos de parametros post-cuanticos, en codigo
 
 for (const f of files) {
   if (Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
@@ -467,6 +487,7 @@ for (const f of files) {
   // Un inventario ajeno tambien es un inventario: si el archivo ES un CBOM o un SARIF, sus
   // menciones de algoritmos son metadatos de un informe, no sitios donde se ejecute criptografia.
   if (IS_INVENTORY_DOC.test(text.slice(0, 4096))) { skipped.inventoryDoc++; continue; }
+  if (IS_PROFILE_DOC.test(text.slice(0, 4096))) { skipped.profileDoc++; continue; }
 
   // Separadores POSIX siempre. Un CBOM se archiva, se difunde y se compara; con los separadores
   // nativos de Windows el mismo repositorio produciría dos documentos distintos.
@@ -538,6 +559,7 @@ for (const f of files) {
         else e.truncated = true;
       }
     }
+    if (PROFILES) PROFILES.mod.detectLine(line, kindAt, profileCounts);
   }
 }
 
@@ -549,6 +571,15 @@ const totalHits = [...found.values()].reduce((n, e) => n + codeOf(e), 0);
 const totalAside = [...found.values()].reduce((n, e) => n + asideOf(e), 0);
 const codeFamilies = [...found.values()].filter((e) => codeOf(e) > 0).length;
 const serial = 'urn:uuid:' + crypto.randomUUID();
+
+/** Evaluacion por perfil. Las familias clasicas usan las MISMAS cifras de codigo que el titular. */
+let profileEval = null;
+if (PROFILES) {
+  for (const [id, sub] of Object.entries(PROFILES.mod.SUBJECTS)) {
+    if (sub.from && found.has(sub.from) && codeOf(found.get(sub.from)) > 0) profileCounts[id] = codeOf(found.get(sub.from));
+  }
+  profileEval = PROFILES.mod.evaluate(PROFILES.list, profileCounts);
+}
 const now = new Date().toISOString();
 
 // CycloneDX 1.6 with cryptographic-asset components (CBOM / ECMA-424).
@@ -597,6 +628,7 @@ if (skipped.notUtf8) truncationNotes.push(`${skipped.notUtf8} file(s) were not U
 const deliberateNotes = [];
 if (skipped.ownOutput) deliberateNotes.push(`${skipped.ownOutput} of this scan's own output file(s) were excluded on purpose`);
 if (skipped.inventoryDoc) deliberateNotes.push(`${skipped.inventoryDoc} existing CBOM/SARIF inventory document(s) were excluded on purpose: their algorithm names are report metadata, not call sites`);
+if (skipped.profileDoc) deliberateNotes.push(`${skipped.profileDoc} national-profile data file(s) were excluded on purpose: they quote national guides, they are not call sites`);
 if (skipped.deadline) truncationNotes.push(`the ${DEADLINE_MS}ms deadline was reached, so the scan is INCOMPLETE (raise PQC_TIMEOUT_MS)`);
 if (skipped.byteBudget) truncationNotes.push(`the ${MAX_TOTAL_BYTES}-byte total budget was reached, so the scan is INCOMPLETE`);
 if (skipped.unreadable) truncationNotes.push(`${skipped.unreadable} path(s) could not be read`);
@@ -622,6 +654,7 @@ const cbom = {
       // La cobertura va DENTRO del documento. Quien reciba este archivo sin ver el log de CI debe
       // poder saber qué quedó fuera; si no, lo leerá como un barrido completo.
       { name: 'fractalai:coverage_limits', value: coverageNotes.length ? coverageNotes.join('; ') : 'No cap was hit: every matching file under the scanned path was read.' },
+      ...(profileEval ? PROFILES.mod.cbomProperties(profileEval) : []),
     ],
   },
   components: [
@@ -654,6 +687,7 @@ const cbom = {
           value: `${e.comment} in comments, ${e.doc} in documentation, ${e.test} in test material, ${e.negated} in lines that forbid or remove the algorithm. Reported for completeness; excluded from the occurrence count.` }] : []),
         ...(e.truncated ? [{ name: 'fractalai:locations_truncated',
           value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count above is the real total.` }] : []),
+        ...(profileEval ? [PROFILES.mod.componentProperty(profileEval, id)].filter(Boolean) : []),
       ],
     })),
     ...[...resistant.entries()].map(([id, e]) => ({
@@ -824,11 +858,11 @@ function buildSarif() {
       // hallazgos sobre un barrido truncado es peor que un panel vacio.
       invocations: [{
         executionSuccessful: true,
-        toolExecutionNotifications: coverageNotes.map((n) => ({
+        toolExecutionNotifications: [...coverageNotes.map((n) => ({
           level: 'warning',
           message: { text: `Coverage limit: ${n}` },
           descriptor: { id: 'pqc/coverage' },
-        })),
+        })), ...(profileEval ? PROFILES.mod.sarifNotes(profileEval) : [])],
       }],
       results,
       columnKind: 'utf16CodeUnits',
@@ -958,6 +992,8 @@ function buildReport() {
       L.push('');
     }
   }
+
+  if (profileEval) L.push(PROFILES.mod.renderMarkdown(profileEval));
 
   L.push('## How to read the numbers', '');
   L.push('An occurrence is one match on one line. A line matching two families counts once for each, because both are present. The occurrence count is the real total; only the **locations** are capped, and whenever that happens the document says so explicitly.', '');
@@ -1196,6 +1232,17 @@ if (baselineReport) {
   console.log('');
 }
 
+if (profileEval) {
+  const OL = PROFILES.mod.OUTCOME_LABEL;
+  console.log('  National profiles (coincidence with the quoted guide, not certification):');
+  for (const r of profileEval.results) {
+    console.log(`    ${r.profile.name}: ${r.tally.matches} match · ${r.tally['does-not-match']} do not match · ${r.tally.decision} require a decision`);
+    for (const row of r.rows) console.log(dim(`      ${row.outcome ? OL[row.outcome] : 'not covered'}: ${row.label} (${row.count})${row.cite ? ` — ${row.cite.section}` : ''}`));
+  }
+  const nConf = profileEval.conflicts.length + profileEval.hybridConflicts.length;
+  if (profileEval.results.length > 1) console.log(`    Conflicts between profiles: ${nConf}${nConf ? ' (see the report for the quotes and the common path)' : ''}`);
+  console.log('');
+}
 console.log(dim('  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.'));
 console.log(dim(SEAL
   ? '  This inventory is free and ran entirely in your runner. seal: true, so a redacted copy is sent next.'
@@ -1310,6 +1357,8 @@ if (gh) {
     `truncated=${truncationNotes.length ? 'true' : 'false'}`,
     // Cuantas familias en revision aparecen en codigo. Separado de `findings` a proposito.
     `advisories=${[...review.values()].filter((e) => e.code > 0).length}`,
+    // Solo con perfiles, para que sin `profile` el archivo de salidas sea el de v1.3.0.
+    ...(profileEval ? [`profile-conflicts=${profileEval.conflicts.length + profileEval.hybridConflicts.length}`] : []),
   ];
   if (SARIF_OUT) { const d2 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex'); lines.push(`sarif<<${d2}`, SARIF_RAW, d2); }
   fs.appendFileSync(gh, lines.join('\n') + '\n');
@@ -1329,6 +1378,7 @@ if (sum) {
     ...[...review.values()].filter((e) => e.code > 0).flatMap((e) => ['', `**Under review (advisory, not counted):** ${e.name}, ${e.code} occurrence(s). ${e.def.advisory.en}`]),
     ...(totalAside ? ['', `${totalAside} further mentions in comments, documentation, test material or in lines that forbid the algorithm. Listed in the CBOM, not counted here.`] : []),
     ...(coverageNotes.length ? ['', `Coverage limits: ${coverageNotes.join('; ')}`] : []),
+    ...(profileEval ? ['', PROFILES.mod.renderMarkdown(profileEval, { heading: '###' })] : []),
     '',
     ...(codeFamilies ? ['| Algorithm | Occurrences | Lines | Why it matters |', '|---|---:|---:|---|',
       ...[...found.values()].filter((e) => codeOf(e) > 0).map((e) => `| ${e.name} | ${codeOf(e)} | ${e.codeLines} | ${e.why} |`)] : ['No vulnerable primitives matched in code (not a proof of absence).']),

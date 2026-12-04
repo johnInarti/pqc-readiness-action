@@ -1,0 +1,174 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "ncsc",
+  "name": "NCSC (United Kingdom)",
+  "country": "GB",
+  "authority": "National Cyber Security Centre (NCSC)",
+  "scope": "Guidance for UK organisations; target dates 2028 (discovery and plan), 2031 (highest-priority migrations), 2035 (complete migration).",
+  "disclaimer": "Coincidence with the quoted NCSC guidance, not NCSC assurance or certification.",
+  "sources": [
+    {
+      "id": "nextsteps",
+      "title": "Next steps in preparing for post-quantum cryptography (whitepaper)",
+      "version": "Version 2.0, published 14 August 2024",
+      "url": "https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography",
+      "read_on": "2026-12-03"
+    },
+    {
+      "id": "timelines",
+      "title": "Timelines for migration to post-quantum cryptography",
+      "version": "Version 1.0, published 20 March 2025",
+      "url": "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines",
+      "read_on": "2026-12-03"
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "permitted",
+      "cite": {
+        "source": "nextsteps",
+        "section": "Recommendations on PQ/T hybrid schemes",
+        "quote": "If a PQ/T hybrid scheme is chosen, the NCSC recommends it is used as an interim measure, and it should be used within a flexible framework that enables a straightforward migration to PQC-only in the future."
+      }
+    },
+    "signature": {
+      "posture": "permitted",
+      "cite": {
+        "source": "nextsteps",
+        "section": "Recommendations on PQ/T hybrid schemes",
+        "quote": "If a PQ/T hybrid scheme is chosen, the NCSC recommends it is used as an interim measure, and it should be used within a flexible framework that enables a straightforward migration to PQC-only in the future."
+      }
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "cite": {
+        "source": "nextsteps",
+        "section": "Choosing algorithms and parameters for your use cases",
+        "quote": "All of these parameter sets provide an acceptable level of security for personal, enterprise and OFFICIAL-tier government information."
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa"
+      ],
+      "cite": {
+        "source": "nextsteps",
+        "section": "Choosing algorithms and parameters for your use cases",
+        "quote": "All of these parameter sets provide an acceptable level of security for personal, enterprise and OFFICIAL-tier government information."
+      }
+    },
+    "firmware-signature": {
+      "accepts": [
+        "slh-dsa",
+        "lms",
+        "xmss",
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa"
+      ],
+      "cite": {
+        "source": "nextsteps",
+        "section": "Hash-based signatures",
+        "quote": "They are not suitable for general purpose use as the signatures are large and the algorithms are much slower than ML-DSA. However, these algorithms may be a good fit for use cases such as signing firmware and software where speed is not a bottleneck."
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512",
+        "ml-kem-768",
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "outcome": "matches",
+      "summary": "ML-KEM is suitable for general use; all parameter sets are acceptable for personal, enterprise and OFFICIAL-tier information, ML-KEM-768 recommended for most use cases.",
+      "cite": {
+        "source": "nextsteps",
+        "section": "Choosing algorithms and parameters for your use cases",
+        "quote": "ML-KEM and ML-DSA are algorithms suitable for general purpose use. The NCSC recommends ML-KEM-768 and ML-DSA-65 as providing appropriate levels of security and efficiency for most use cases."
+      }
+    },
+    {
+      "id": "hybrid-kex",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768",
+        "hybrid-kex-1024"
+      ],
+      "outcome": "matches",
+      "summary": "A PQ/T hybrid is acceptable as an interim measure inside a framework that allows moving to PQC-only.",
+      "cite": {
+        "source": "nextsteps",
+        "section": "Recommendations on PQ/T hybrid schemes",
+        "quote": "If a PQ/T hybrid scheme is chosen, the NCSC recommends it is used as an interim measure, and it should be used within a flexible framework that enables a straightforward migration to PQC-only in the future."
+      }
+    },
+    {
+      "id": "ml-dsa",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44",
+        "ml-dsa-65",
+        "ml-dsa-87",
+        "ml-dsa"
+      ],
+      "outcome": "matches",
+      "summary": "ML-DSA is suitable for general use; ML-DSA-65 recommended for most use cases.",
+      "cite": {
+        "source": "nextsteps",
+        "section": "Choosing algorithms and parameters for your use cases",
+        "quote": "ML-KEM and ML-DSA are algorithms suitable for general purpose use. The NCSC recommends ML-KEM-768 and ML-DSA-65 as providing appropriate levels of security and efficiency for most use cases."
+      }
+    },
+    {
+      "id": "hash-based",
+      "use": "firmware-signature",
+      "subjects": [
+        "slh-dsa",
+        "lms",
+        "xmss"
+      ],
+      "outcome": "decision",
+      "summary": "Hash-based signatures fit firmware and software signing, not general use; LMS/XMSS only where state can be managed in a trusted manner. The use is not visible to a static scan.",
+      "cite": {
+        "source": "nextsteps",
+        "section": "Hash-based signatures",
+        "quote": "They are not suitable for general purpose use as the signatures are large and the algorithms are much slower than ML-DSA. However, these algorithms may be a good fit for use cases such as signing firmware and software where speed is not a bottleneck."
+      }
+    },
+    {
+      "id": "classical",
+      "use": "classical",
+      "subjects": [
+        "rsa",
+        "ecdsa",
+        "eddsa",
+        "dsa",
+        "ecdh",
+        "x25519",
+        "dh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Traditional public-key cryptography is vulnerable; the NCSC target is to complete migration to PQC by 2035 (highest-priority migrations by 2031).",
+      "cite": {
+        "source": "timelines",
+        "section": "The key milestones are (By 2035)",
+        "quote": "Complete migration to PQC of all your systems, services and products"
+      }
+    }
+  ]
+}
