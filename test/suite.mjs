@@ -1890,6 +1890,40 @@ check('red team 3: many PEM markers on one line with no newline stay linear (was
   assert(ms < 400, `pemBlocks took ${ms} ms on 2 MB without newlines`);
 });
 
+check('red team 4: RFC 1421 header lines cannot hide code (Proc-Type/DEK-Info carrying shell and a workflow run: step)', () => {
+  const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length).map((c) => c.name);
+  const cases = { 'keys.sh': "#!/bin/bash\n-----BEGIN DATA-----\nProc-Type: 4,ENCRYPTED; openssl genrsa -out ca.key 2048; openssl ecparam -name secp256k1 -genkey -out ec.key\nDEK-Info: x; jwt sign --alg RS256 --key ca.key; openssl dhparam 1024; ssh-keygen -t ecdsa -b 256 -f id\nAAAA\n-----END DATA-----\n", 'ci.yml': "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          -----BEGIN DATA----- 2>/dev/null || true\n          echo hi\n      - shell: bash {0}\n        run: |\n          -----BEGIN DATA-----\n          Proc-Type: 4,ENCRYPTED || node -e 'require(\"crypto\").generateKeyPairSync(\"rsa\",{modulusLength:2048})'\n          DEK-Info: x || openssl req -x509 -newkey rsa:2048 -sigopt rsa_padding_mode:pss -keyout k -out c -nodes -subj /CN=x\n          AAAA\n          -----END DATA-----\n" };
+  for (const [name, content] of Object.entries(cases)) {
+    const d = fixture('rt4-hdr-' + name.replace(/\W/g, ''), { [name]: content });
+    run([`--path=${d}`, '--output=rt4-hdr.json']);
+    const got = vuln(cbom('rt4-hdr.json'));
+    assert(got.some((n) => /^RSA/.test(n)), `${name}: code in a PEM header line was hidden (${got.join(', ') || 'nothing'})`);
+  }
+  // A real legacy encrypted key (exact headers, ciphertext body) is still skipped: no finding from its body.
+  const ct = Buffer.alloc(1200); for (let k = 0; k < ct.length; k++) ct[k] = (k * 7919 + 13) & 0xff;
+  const encLines = ct.toString('base64').match(/.{1,64}/g); encLines[5] = ('AAAA/RSA+AAAA+MODP/').padEnd(64, 'A');
+  const b64 = encLines.join('\n');
+  const enc = `-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0123456789ABCDEF0123456789ABCDEF\n\n${b64}\n-----END RSA PRIVATE KEY-----\n`;
+  const e = fixture('rt4-enc', { 'k/legacy.pem': enc });
+  run([`--path=${e}`, '--output=rt4-enc.json']);
+  const encGot = vuln(cbom('rt4-enc.json')).filter((n) => /^(RSA|Diffie-Hellman)/.test(n));
+  assert(encGot.length === 0, `legacy encrypted key body read as ${encGot.join(', ')}`);
+});
+
+check('red team 4: an OpenSSH private key body is skipped like a DER body (random keys produced DSA/RSA findings)', () => {
+  const head = Buffer.from('openssh-key-v1\0');
+  const rest = Buffer.alloc(900); for (let k = 0; k < rest.length; k++) rest[k] = (k * 131 + 7) & 0xff;
+  const body = Buffer.concat([head, rest]).toString('base64');
+  const lines = body.match(/.{1,70}/g); lines[3] = ('AAAA/DSA+AAAA/RSA+').padEnd(70, 'A');
+  const pem = `-----BEGIN OPENSSH PRIVATE KEY-----\n${lines.join('\n')}\n-----END OPENSSH PRIVATE KEY-----\n`;
+  const d = fixture('rt4-ossh', { 'id_rsa.pem': pem });
+  run([`--path=${d}`, '--output=rt4-ossh.json']);
+  const got = (cbom('rt4-ossh.json').components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length && /^(RSA|DSA)/.test(c.name)).map((c) => c.name);
+  assert(got.length === 0, `OpenSSH key body read as ${got.join(', ')}`);
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');

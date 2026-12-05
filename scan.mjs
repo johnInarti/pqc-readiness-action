@@ -487,39 +487,67 @@ try {
 // un solo aviso. El plazo se puede subir con PQC_TIMEOUT_MS si alguien tiene un repo enorme.
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const DEADLINE_MS = Number(process.env.PQC_TIMEOUT_MS || 180000);
-/** Lines to skip: the body of a PEM block, only when it is unmistakably one (red team round 3: a skip
- *  that trusted the charset alone let a PR hide `KEYTYPE=rsa` / `SIG=ECDSA` behind a dangling BEGIN and
- *  pass fail-on-increase). All of these must hold, or nothing is skipped:
- *    1. closed by the matching `-----END <same label>-----`;
- *    2. every body line is strict base64 (`=` only as final padding) or an RFC 1421 header;
- *    3. every base64 line but the last has the same width, 48 to 76 (what PEM encoders write);
- *    4. the joined body is valid base64 that decodes to a DER SEQUENCE (first byte 0x30), unless the
- *       block carries Proc-Type/DEK-Info headers (legacy encrypted keys, whose body is ciphertext).
- *  No line of real code satisfies 2 to 4, so a skipped range cannot contain a usage. */
+/** Lines to skip: the base64 body of a PEM block, only when it is unmistakably one. Red team rounds 3
+ *  and 4: a skip that trusted the character set, or RFC 1421 headers, let a PR hide `KEYTYPE=rsa`,
+ *  `openssl genrsa` or `generateKeyPairSync("rsa")` from fail-on-increase. All of these must hold, or
+ *  nothing is skipped, and header lines are NEVER skipped (they are always scanned):
+ *    1. the label is a known PEM type and the block is closed by `-----END <same label>-----`;
+ *    2. RFC 1421 headers only on `(RSA|EC|DSA) PRIVATE KEY`, right after BEGIN and exactly
+ *       `Proc-Type: 4,ENCRYPTED`, `DEK-Info: <cipher>,<hex IV>`, one blank line;
+ *    3. every body line is strict base64 (`=` only as final padding), all but the last of one width
+ *       between 48 and 76, the last no wider, and the body is at least 44 characters or 2 lines;
+ *    4. the decoded body is what that label holds: a DER SEQUENCE whose outer length is exactly the
+ *       decoded length, `openssh-key-v1\0` for OpenSSH keys, or (encrypted legacy keys) ciphertext of
+ *       at least 64 bytes in whole 8-byte blocks. */
+const PEM_LABELS = /^(?:CERTIFICATE|TRUSTED CERTIFICATE|X509 CRL|CERTIFICATE REQUEST|NEW CERTIFICATE REQUEST|PKCS7|CMS|(?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY|(?:RSA )?PUBLIC KEY|DH PARAMETERS|EC PARAMETERS|OPENSSH PRIVATE KEY)$/;
+function derWhole(bytes) {
+  if (bytes.length < 2 || bytes[0] !== 0x30) return false;
+  let len = bytes[1]; let hdr = 2;
+  if (len & 0x80) {
+    const n = len & 0x7f;
+    if (n < 1 || n > 4 || bytes.length < 2 + n) return false;
+    len = 0;
+    for (let k = 0; k < n; k++) len = len * 256 + bytes[2 + k];
+    hdr = 2 + n;
+  }
+  return hdr + len === bytes.length;
+}
 function pemBodyRanges(lines) {
   const skip = new Set();
   for (let i = 0; i < lines.length; i++) {
     const m = /^-----BEGIN ([A-Z0-9 ]{1,64})-----$/.exec(lines[i].trim());
     if (!m) continue;
-    const end = `-----END ${m[1]}-----`; const b64 = []; let headers = false; let j = i + 1; let closed = false; let ok = true;
+    const label = m[1];
+    const end = `-----END ${label}-----`;
+    let j = i + 1;
+    let encrypted = false;
+    if (/^(?:RSA|EC|DSA) PRIVATE KEY$/.test(label) && (lines[j] || '').trim() === 'Proc-Type: 4,ENCRYPTED') {
+      if (!/^DEK-Info: [A-Z0-9-]{3,32},[0-9A-F]{16,32}$/.test((lines[j + 1] || '').trim()) || (lines[j + 2] || '').trim() !== '') { i = j; continue; }
+      encrypted = true; j += 3;
+    }
+    const first = j; const b64 = []; let closed = false; let ok = true;
     for (; j < lines.length; j++) {
       const t = lines[j].trim();
       if (t === end) { closed = true; break; }
-      if (/^(?:Proc-Type|DEK-Info): [\x20-\x7e]{1,120}$/.test(t)) { headers = true; continue; }
-      if (t === '' && (headers || b64.length === 0)) continue;
       if (!/^[A-Za-z0-9+/]{1,76}={0,2}$/.test(t)) { ok = false; break; }
       b64.push(t);
     }
-    if (closed && ok && b64.length) {
+    if (closed && ok && b64.length && PEM_LABELS.test(label)) {
       const w = b64[0].length;
       const widthsOk = b64.length === 1 ? w <= 76 : (w >= 48 && w <= 76 && b64.slice(0, -1).every((x) => x.length === w) && b64[b64.length - 1].length <= w);
       const body = b64.join('');
+      const sizeOk = body.length >= 44 || b64.length >= 2;
       const padOk = body.length % 4 === 0 && b64.slice(0, -1).every((x) => !x.includes('='));
-      let derOk = headers;
-      if (!derOk && padOk) { const bytes = Buffer.from(body, 'base64'); derOk = bytes.length >= 2 && bytes[0] === 0x30; }
-      if (widthsOk && padOk && derOk) for (let k = i + 1; k < j; k++) skip.add(k);
+      let contentOk = false;
+      if (widthsOk && sizeOk && padOk) {
+        const bytes = Buffer.from(body, 'base64');
+        if (encrypted) contentOk = bytes.length >= 64 && bytes.length % 8 === 0;
+        else if (label === 'OPENSSH PRIVATE KEY') contentOk = bytes.subarray(0, 15).toString('latin1') === 'openssh-key-v1\0';
+        else contentOk = derWhole(bytes);
+      }
+      if (contentOk) for (let k = first; k < j; k++) skip.add(k);
     }
-    i = (closed ? j : Math.max(i, j - 1));
+    i = closed ? j : Math.max(i, j - 1);
   }
   return skip;
 }

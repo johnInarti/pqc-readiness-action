@@ -60,13 +60,16 @@ the 200-character cut could split a surrogate pair.
 **False RSA / Diffie-Hellman findings inside PEM blocks (all versions up to v1.5.0):** the text rules
 also ran over the base64 body of PEM certificates and keys, and random base64 sometimes contains
 `/RSA+` or `+MODP/`. About 1 in 100 random RSA-3072 test certificates produced a spurious RSA or
-finite-field DH finding (0 in 400 after the fix). A PEM body is now skipped by the text rules only
-when it is unmistakably one: closed by the matching `-----END <same label>-----`, strict base64 lines
-(`=` only as final padding) of one fixed width between 48 and 76, decoding to a DER SEQUENCE (or a
-legacy encrypted key with `Proc-Type`/`DEK-Info` headers). Anything else is scanned as before. A first
-version of this fix trusted the base64 character set alone and let a dangling `BEGIN` hide lines such
-as `KEYTYPE=rsa` or `SIG=ECDSA` from `fail-on-increase`; a third red-team pass caught it before release,
-and those cases (shell heredoc, `.properties`, indented YAML, a closed one-line block) are now tests.
+finite-field DH finding (0 in 400 after the fix; 0 in 2,704 real PEM files of 49 kinds, including
+OpenSSH private keys, which produced RSA/DSA findings in every earlier version). Only the base64 body of
+an unmistakable PEM block is skipped by the text rules: a known label, closed by the matching END,
+strict fixed-width base64 (48 to 76 columns) that decodes to exactly what the label holds — a DER
+SEQUENCE whose outer length equals the decoded length, `openssh-key-v1` for OpenSSH keys, or whole
+cipher blocks for a legacy encrypted key with the exact `Proc-Type: 4,ENCRYPTED` / `DEK-Info` headers.
+Marker and header lines are always scanned. Two earlier versions of this fix were caught by red-team
+passes before release: one trusted the base64 character set and let a dangling `BEGIN` hide
+`KEYTYPE=rsa`; the next skipped RFC 1421 header lines, which could carry `openssl genrsa` or
+`generateKeyPairSync("rsa")` past `fail-on-increase`. Those cases are tests.
 
 A third red-team pass also found: `pemBlocks` was quadratic on a file with many PEM markers and no
 newline (2 MB took 1.3 s, 4 MB 5.3 s; now about 16 ms); and a file name containing a backtick broke out
