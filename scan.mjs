@@ -680,7 +680,12 @@ for (const f of files) {
   // de texto tomaban por un uso de RSA o de Diffie-Hellman (~1 % de los certificados RSA-3072). Las
   // líneas de los marcadores se siguen escaneando (la regla de material de claves vive ahí). Solo se
   // salta un bloque cerrado, de base64 estricto y ancho fijo, que decodifica a DER: ver pemBodyRanges.
-  const pemSkip = pemBodyRanges(lines);
+  // En archivos que se EJECUTAN (shell, shebang, Makefile, Dockerfile, workflows) no se salta nada: un bloque
+  // PEM fabricado puede esconder ahí el nombre de un ejecutable (ronda 5 del red team). Se escanean enteros,
+  // como en v1.5.0; el coste es el falso positivo ocasional de un certificado pegado en un script.
+  const executable = /\.(?:sh|bash|zsh|ksh|fish|command)$/i.test(base) || /^(?:Makefile|GNUmakefile|Dockerfile|Containerfile)$/i.test(base)
+    || /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(rel) || /^\uFEFF?#!/.test(text);
+  const pemSkip = executable || !text.includes('-----BEGIN ') ? new Set() : pemBodyRanges(lines);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (pemSkip.has(i)) continue;

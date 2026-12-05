@@ -1924,6 +1924,21 @@ check('red team 4: an OpenSSH private key body is skipped like a DER body (rando
   assert(got.length === 0, `OpenSSH key body read as ${got.join(', ')}`);
 });
 
+check('red team 5: in files that are executed (shell, shebang, workflow) a crafted PEM block cannot hide a command path', () => {
+  const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length).map((c) => c.name);
+  const der = Buffer.alloc(3 + 4 * 48); der[0] = 0x30; der[1] = 0x82; der.writeUInt16BE(der.length - 4, 2);
+  const lines = der.toString('base64').match(/.{1,64}/g);
+  lines[1] = '/opt/xxxxxxxxxxxxxxxxxxxxxxx/pki/RSA/ECDSA/secp256k1/RS256/ES256'.padEnd(64, 'x').slice(0, 64);
+  const block = `-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----\n`;
+  for (const [name, content] of Object.entries({ 'gen.sh': `#!/bin/sh\n${block}`, 'deploy.bash': `#!/usr/bin/env bash\n${block}`, '.github/workflows/ci.yml': `jobs:\n  a:\n    steps:\n      - run: |\n${block.split('\n').map((l) => '          ' + l).join('\n')}\n` })) {
+    const d = fixture('rt5-exec-' + name.replace(/\W/g, ''), { [name]: content });
+    run([`--path=${d}`, '--output=rt5-exec.json']);
+    const got = vuln(cbom('rt5-exec.json'));
+    assert(got.some((n) => /^(RSA|ECDSA)/.test(n)), `${name}: a path inside a PEM block in an executable file was hidden (${got.join(', ') || 'nothing'})`);
+  }
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');

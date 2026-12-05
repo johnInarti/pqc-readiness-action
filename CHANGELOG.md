@@ -69,7 +69,8 @@ cipher blocks for a legacy encrypted key with the exact `Proc-Type: 4,ENCRYPTED`
 Marker and header lines are always scanned. Two earlier versions of this fix were caught by red-team
 passes before release: one trusted the base64 character set and let a dangling `BEGIN` hide
 `KEYTYPE=rsa`; the next skipped RFC 1421 header lines, which could carry `openssl genrsa` or
-`generateKeyPairSync("rsa")` past `fail-on-increase`. Those cases are tests.
+`generateKeyPairSync("rsa")` past `fail-on-increase`. Those cases are tests. In files that are executed (shell scripts, shebang files, Makefile, Dockerfile, GitHub workflows)
+nothing is skipped, as in v1.5.0: a fifth pass showed a crafted block could otherwise hide a bare command path there.
 
 A third red-team pass also found: `pemBlocks` was quadratic on a file with many PEM markers and no
 newline (2 MB took 1.3 s, 4 MB 5.3 s; now about 16 ms); and a file name containing a backtick broke out
