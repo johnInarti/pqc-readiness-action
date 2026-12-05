@@ -57,6 +57,14 @@ blocks count now); `O="x, CN=ISRG Root X2", CN=evil.example` was shown as "ISRG 
 evil.example); zero-width, soft-hyphen, BOM, filler and tag characters passed through names; and
 the 200-character cut could split a surrogate pair.
 
+**False RSA / Diffie-Hellman findings inside PEM blocks (all versions up to v1.5.0):** the text rules
+also ran over the base64 body of PEM certificates and keys, and random base64 sometimes contains
+`/RSA+` or `+MODP/`. About 1 in 100 random RSA-3072 test certificates produced a spurious RSA or
+finite-field DH finding (0 in 400 after the fix). Base64 lines between `-----BEGIN …-----` and
+`-----END …-----` are now skipped by the text rules; the marker lines are still scanned, and any line
+that is not base64 ends the skip, so an unterminated BEGIN cannot hide code. Scans of real trees with
+no PEM bodies are byte-identical.
+
 **Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
 byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the
 scan past its deadline and the gate passed on what it had read.

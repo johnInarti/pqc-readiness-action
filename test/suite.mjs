@@ -1822,6 +1822,31 @@ check('red team 2: truncating a name never splits a surrogate pair', () => {
   assert(!lone.test(b) && b.endsWith('😀…'), `kept ${JSON.stringify(b.slice(-3))}`);
 });
 
+check('red team 3: base64 inside a PEM block never reads as RSA or Diffie-Hellman (random RSA-3072 certificates did ~1 % of the time)', () => {
+  // Lines taken from two real failing runs: «…RSa0/…» matched RSA and «…6P+MODP/Ee…» matched finite-field DH.
+  const body = ['MIIBszCCAVmgAwIBAgIBAjAKBggqhkjOPQQDAjAcMRowGAYDVQQDDBFwcWMtdGVz',
+    'iPUhzb1QKcvddaGb4fw6tJ9IlhExsdgYAx6ixlJ6kZeRU3n0/RSA+0/YX35AkAY3Y9',
+    'Qb9n8+z7tdkUYA3Yq8/ugzzO6P+MODP/EeHR4GrSiSKiToBGe2kExyEC3AgZA+Nh', 'AQID'];
+  const pem = (label) => `-----BEGIN ${label}-----\n${body.join('\n')}\n-----END ${label}-----\n`;
+  const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length && /^(RSA|Diffie-Hellman)/.test(c.name)).map((c) => c.name);
+  const d = fixture('rt3-pem-body', { 'deploy/chain.pem': pem('CERTIFICATE'), 'keys/k.pem': pem('PUBLIC KEY') });
+  const r = run([`--path=${d}`, '--output=rt3-body.json']);
+  assert(r.code === 0, r.out.slice(0, 300));
+  const got = vuln(cbom('rt3-body.json'));
+  assert(got.length === 0, `PEM base64 read as ${got.join(', ')}`);
+  // Control: the same lines OUTSIDE a PEM block are still scanned, and a BEGIN with no END stops skipping at
+  // the first line that is not base64, so it cannot hide code.
+  const c = fixture('rt3-pem-ctl', { 'a.js': body.join('\n') + '\n' });
+  run([`--path=${c}`, '--output=rt3-ctl.json']);
+  const ctl = vuln(cbom('rt3-ctl.json'));
+  assert(ctl.some((n) => /^RSA/.test(n)), `control lines outside a PEM block were not scanned (${ctl.join(', ') || 'nothing'})`);
+  const h = fixture('rt3-pem-hide', { 'b.js': `-----BEGIN CERTIFICATE-----\n${body[0]}\nconst kp = crypto.generateKeyPairSync('rsa', {});\n` });
+  run([`--path=${h}`, '--output=rt3-hide.json']);
+  const hid = vuln(cbom('rt3-hide.json'));
+  assert(hid.some((n) => /^RSA/.test(n)), `code after an unterminated BEGIN was hidden (${hid.join(', ') || 'nothing'})`);
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');

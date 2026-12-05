@@ -483,6 +483,8 @@ try {
 // un solo aviso. El plazo se puede subir con PQC_TIMEOUT_MS si alguien tiene un repo enorme.
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const DEADLINE_MS = Number(process.env.PQC_TIMEOUT_MS || 180000);
+// Una línea del cuerpo de un bloque PEM: base64 puro, o una cabecera RFC 1421 (Proc-Type, DEK-Info).
+const PEM_BODY_LINE = /^(?:[A-Za-z0-9+/=]{1,128}|Proc-Type: [^\n]{0,80}|DEK-Info: [^\n]{0,120}|)$/;
 const startedAt = Date.now();
 let totalBytes = 0;
 
@@ -607,8 +609,21 @@ for (const f of files) {
     if (r.deadlineHit || Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
   }
 
+  // Cuerpo base64 de un bloque PEM («-----BEGIN X-----» … «-----END X-----»): no es código, y el base64
+  // aleatorio de un certificado o una clave contiene de vez en cuando «/RSA+» o «+MODP/», que las reglas
+  // de texto tomaban por un uso de RSA o de Diffie-Hellman (~1 % de los certificados RSA-3072). Las
+  // líneas de los marcadores se siguen escaneando (la regla de material de claves vive ahí). El salto
+  // solo cubre líneas de base64 puro o cabeceras RFC 1421; cualquier otra línea lo corta, así que un
+  // BEGIN sin END no puede esconder código.
+  let inPemBody = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (inPemBody) {
+      const t = line.trim();
+      if (/^-----END [A-Z0-9 ]{1,64}-----$/.test(t)) inPemBody = false;
+      else if (PEM_BODY_LINE.test(t)) continue;
+      else inPemBody = false;
+    } else if (/^-----BEGIN [A-Z0-9 ]{1,64}-----$/.test(line.trim())) inPemBody = true;
     // El tope anterior era de 1000 caracteres, y los bundles minificados y los lockfiles de una
     // sola línea son precisamente donde se esconde la criptografía de terceros: dos bundles con la
     // misma criptografía daban veredictos opuestos solo por la longitud de la línea.
