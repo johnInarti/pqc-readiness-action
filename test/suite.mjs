@@ -936,7 +936,7 @@ const goldenNorm = (s) => s
   .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
   .replace(/Generated \S+ by/g, 'Generated <time> by')
   .replace(/PQC_EOF_[0-9a-f]{32}/g, 'PQC_EOF_<rand>')
-  .replace(/1\.[345]\.0/g, '<version>');
+  .replace(/1\.[3456]\.0/g, '<version>');
 
 check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c)', () => {
   const GOLD = path.join(HERE, 'golden', 'v1.3.0');
@@ -1823,11 +1823,12 @@ check('red team 2: truncating a name never splits a surrogate pair', () => {
 });
 
 check('red team 3: base64 inside a PEM block never reads as RSA or Diffie-Hellman (random RSA-3072 certificates did ~1 % of the time)', () => {
-  // Lines taken from two real failing runs: «…RSa0/…» matched RSA and «…6P+MODP/Ee…» matched finite-field DH.
-  const body = ['MIIBszCCAVmgAwIBAgIBAjAKBggqhkjOPQQDAjAcMRowGAYDVQQDDBFwcWMtdGVz',
-    'iPUhzb1QKcvddaGb4fw6tJ9IlhExsdgYAx6ixlJ6kZeRU3n0/RSA+0/YX35AkAY3Y9',
-    'Qb9n8+z7tdkUYA3Yq8/ugzzO6P+MODP/EeHR4GrSiSKiToBGe2kExyEC3AgZA+Nh', 'AQID'];
-  const pem = (label) => `-----BEGIN ${label}-----\n${body.join('\n')}\n-----END ${label}-----\n`;
+  // A real certificate body with one 64-column line replaced by base64 holding the two tokens seen in the
+  // failing runs («/RSA+» and «+MODP/»): still a closed, fixed-width block that decodes to a DER SEQUENCE.
+  const realLines = (label) => X509.toPem(C_INT_P256).replace(/CERTIFICATE/g, label).trim().split('\n');
+  const tok = ('AAAA/RSA+AAAA6P+MODP/EeAA').padEnd(64, 'A');
+  const pem = (label) => { const l = realLines(label); l[2] = tok; return l.join('\n') + '\n'; };
+  const body = [tok, tok, tok, 'AQID'];
   const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
     && (c.evidence?.occurrences || []).length && /^(RSA|Diffie-Hellman)/.test(c.name)).map((c) => c.name);
   const d = fixture('rt3-pem-body', { 'deploy/chain.pem': pem('CERTIFICATE'), 'keys/k.pem': pem('PUBLIC KEY') });
@@ -1835,8 +1836,7 @@ check('red team 3: base64 inside a PEM block never reads as RSA or Diffie-Hellma
   assert(r.code === 0, r.out.slice(0, 300));
   const got = vuln(cbom('rt3-body.json'));
   assert(got.length === 0, `PEM base64 read as ${got.join(', ')}`);
-  // Control: the same lines OUTSIDE a PEM block are still scanned, and a BEGIN with no END stops skipping at
-  // the first line that is not base64, so it cannot hide code.
+  // Control: the same lines OUTSIDE a PEM block are still scanned, and a BEGIN with no END skips nothing.
   const c = fixture('rt3-pem-ctl', { 'a.js': body.join('\n') + '\n' });
   run([`--path=${c}`, '--output=rt3-ctl.json']);
   const ctl = vuln(cbom('rt3-ctl.json'));
@@ -1845,6 +1845,49 @@ check('red team 3: base64 inside a PEM block never reads as RSA or Diffie-Hellma
   run([`--path=${h}`, '--output=rt3-hide.json']);
   const hid = vuln(cbom('rt3-hide.json'));
   assert(hid.some((n) => /^RSA/.test(n)), `code after an unterminated BEGIN was hidden (${hid.join(', ') || 'nothing'})`);
+});
+
+check('red team 3: a BEGIN marker cannot hide code from the gate (dangling, closed one-liner, shell heredoc, properties, indented YAML)', () => {
+  const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length).map((c) => c.name);
+  const cases = {
+    'deploy.sh': 'cat > ca.pem <<PEM\n-----BEGIN CERTIFICATE-----\nPEM\nKEYTYPE=rsa\nSIG=ECDSA\n',
+    'app.properties': '-----BEGIN CERTIFICATE-----\nkeyAlgorithm=RSA\nsigAlg=ES256\n',
+    'one.sh': 'cat > x.pem <<P\n-----BEGIN CERTIFICATE-----\nKEYTYPE=rsa\n-----END CERTIFICATE-----\nP\n',
+    'c.yaml': 'tls:\n  ca: |\n\t-----BEGIN CERTIFICATE-----\r\n    RSA\n    ECDSA\n',
+  };
+  for (const [name, content] of Object.entries(cases)) {
+    const d = fixture('rt3-hide-' + name.replace(/\W/g, ''), { [name]: content });
+    run([`--path=${d}`, '--output=rt3-hide-x.json']);
+    const got = vuln(cbom('rt3-hide-x.json'));
+    assert(got.some((n) => /^(RSA|ECDSA)/.test(n)), `${name}: code after a BEGIN marker was hidden (${got.join(', ') || 'nothing'})`);
+  }
+  // A real certificate body (closed, fixed width, decodes to DER) is still skipped.
+  const real = X509.toPem(C_INT_P256);
+  const d = fixture('rt3-real-body', { 'deploy/ca.pem': real });
+  run([`--path=${d}`, '--output=rt3-real.json']);
+  const doc = cbom('rt3-real.json');
+  assert(certComps(doc).length >= 1, 'the real certificate was not parsed');
+});
+
+check('red team 3: a file name cannot break out of the report code span (HTML, link, mention, heading)', () => {
+  const evil = 'x` <img src=x onerror=alert(1)> [click](javascript:alert) @octocat `y|z.js';
+  const d = fixture('rt3-mdpath', { [evil]: "const k = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });\n" });
+  const r = run([`--path=${d}`, '--output=rt3-md.json', '--report=rt3-md.md']);
+  assert(r.code === 0, r.out.slice(0, 300));
+  const md = fs.readFileSync(path.join(WORK, 'rt3-md.md'), 'utf8');
+  const line = md.split('\n').find((l) => l.includes('onerror'));
+  assert(line, 'the finding location is missing from the report');
+  assert(/^- `[^`]*`$/.test(line) && line.includes('\\|'), `location escaped its code span: ${line}`);
+});
+
+check('red team 3: many PEM markers on one line with no newline stay linear (was quadratic: 2 MB took 1.3 s, 4 MB 5.3 s)', () => {
+  const unit = '-----BEGIN CERTIFICATE-----x-----END CERTIFICATE-----';
+  const text = unit.repeat(Math.ceil((2 * 1024 * 1024) / unit.length));
+  const t0 = Date.now();
+  CERT.pemBlocks(text, { certFile: false });
+  const ms = Date.now() - t0;
+  assert(ms < 400, `pemBlocks took ${ms} ms on 2 MB without newlines`);
 });
 
 // ───────────────────────────── Result ─────────────────────────────

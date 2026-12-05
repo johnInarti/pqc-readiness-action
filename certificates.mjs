@@ -124,7 +124,7 @@ const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
  */
 export function pemBlocks(text, { certFile = false, max = MAX_PEM_BLOCKS, deadline = 0 } = {}) {
   const blocks = [];
-  let pos = 0; let line = 1; let counted = 0; let real = 0; let dangling = false; let capped = false; let deadlineHit = false;
+  let pos = 0; let line = 1; let nl = text.indexOf('\n'); let real = 0; let dangling = false; let capped = false; let deadlineHit = false;
   for (;;) {
     const b = text.indexOf(PEM_B, pos);
     if (b < 0) break;
@@ -146,8 +146,7 @@ export function pemBlocks(text, { certFile = false, max = MAX_PEM_BLOCKS, deadli
       if (real >= max) { capped = true; break; }
       real++;
     }
-    for (let i = text.indexOf('\n', counted); i !== -1 && i < nb; i = text.indexOf('\n', i + 1)) line++;
-    counted = nb;
+    while (nl !== -1 && nl < nb) { line++; nl = text.indexOf('\n', nl + 1); }
     blocks.push({ line, der: isReal ? der : null, real: isReal });
     pos = e + PEM_E.length;
   }

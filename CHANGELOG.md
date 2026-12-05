@@ -5,7 +5,7 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
-## Unreleased
+## v1.6.0 (2026-12-05)
 
 ### Certificates with ECDSA P-256 CA keys (Chrome Root Program, 2026-12-03)
 
@@ -60,10 +60,19 @@ the 200-character cut could split a surrogate pair.
 **False RSA / Diffie-Hellman findings inside PEM blocks (all versions up to v1.5.0):** the text rules
 also ran over the base64 body of PEM certificates and keys, and random base64 sometimes contains
 `/RSA+` or `+MODP/`. About 1 in 100 random RSA-3072 test certificates produced a spurious RSA or
-finite-field DH finding (0 in 400 after the fix). Base64 lines between `-----BEGIN …-----` and
-`-----END …-----` are now skipped by the text rules; the marker lines are still scanned, and any line
-that is not base64 ends the skip, so an unterminated BEGIN cannot hide code. Scans of real trees with
-no PEM bodies are byte-identical.
+finite-field DH finding (0 in 400 after the fix). A PEM body is now skipped by the text rules only
+when it is unmistakably one: closed by the matching `-----END <same label>-----`, strict base64 lines
+(`=` only as final padding) of one fixed width between 48 and 76, decoding to a DER SEQUENCE (or a
+legacy encrypted key with `Proc-Type`/`DEK-Info` headers). Anything else is scanned as before. A first
+version of this fix trusted the base64 character set alone and let a dangling `BEGIN` hide lines such
+as `KEYTYPE=rsa` or `SIG=ECDSA` from `fail-on-increase`; a third red-team pass caught it before release,
+and those cases (shell heredoc, `.properties`, indented YAML, a closed one-line block) are now tests.
+
+A third red-team pass also found: `pemBlocks` was quadratic on a file with many PEM markers and no
+newline (2 MB took 1.3 s, 4 MB 5.3 s; now about 16 ms); and a file name containing a backtick broke out
+of its code span in `report.md`, letting it inject HTML, links, mentions or a heading (all versions;
+locations are now cleaned and escaped like certificate names). `-----BEGIN TRUSTED CERTIFICATE-----`
+(OpenSSL `-trustout`) is still not parsed, as the README states.
 
 **Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
 byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the

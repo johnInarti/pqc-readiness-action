@@ -101,7 +101,7 @@ if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.5.0';
+const TOOL_VERSION = '1.6.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -174,6 +174,10 @@ const OUT_LABEL = OUT_RAW;
  * permite falsificar colores, mover el cursor y tapar líneas reales del propio pase.
  */
 const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+// Una ubicación dentro de un code span del informe Markdown: un nombre de archivo con «`» cerraba el span y
+// dejaba HTML, enlaces, menciones o encabezados en report.md (red team ronda 3, F5). Sin controles, sin
+// backtick y con la barra vertical escapada, el nombre se queda dentro del span.
+const mdLoc = (file, line) => `\`${clean(file).replace(/`/g, "'").replace(/\|/g, '\\|')}:${line}\``;
 
 /**
  * Urgencia, que NO es lo mismo que la fecha límite.
@@ -483,8 +487,42 @@ try {
 // un solo aviso. El plazo se puede subir con PQC_TIMEOUT_MS si alguien tiene un repo enorme.
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const DEADLINE_MS = Number(process.env.PQC_TIMEOUT_MS || 180000);
-// Una línea del cuerpo de un bloque PEM: base64 puro, o una cabecera RFC 1421 (Proc-Type, DEK-Info).
-const PEM_BODY_LINE = /^(?:[A-Za-z0-9+/=]{1,128}|Proc-Type: [^\n]{0,80}|DEK-Info: [^\n]{0,120}|)$/;
+/** Lines to skip: the body of a PEM block, only when it is unmistakably one (red team round 3: a skip
+ *  that trusted the charset alone let a PR hide `KEYTYPE=rsa` / `SIG=ECDSA` behind a dangling BEGIN and
+ *  pass fail-on-increase). All of these must hold, or nothing is skipped:
+ *    1. closed by the matching `-----END <same label>-----`;
+ *    2. every body line is strict base64 (`=` only as final padding) or an RFC 1421 header;
+ *    3. every base64 line but the last has the same width, 48 to 76 (what PEM encoders write);
+ *    4. the joined body is valid base64 that decodes to a DER SEQUENCE (first byte 0x30), unless the
+ *       block carries Proc-Type/DEK-Info headers (legacy encrypted keys, whose body is ciphertext).
+ *  No line of real code satisfies 2 to 4, so a skipped range cannot contain a usage. */
+function pemBodyRanges(lines) {
+  const skip = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^-----BEGIN ([A-Z0-9 ]{1,64})-----$/.exec(lines[i].trim());
+    if (!m) continue;
+    const end = `-----END ${m[1]}-----`; const b64 = []; let headers = false; let j = i + 1; let closed = false; let ok = true;
+    for (; j < lines.length; j++) {
+      const t = lines[j].trim();
+      if (t === end) { closed = true; break; }
+      if (/^(?:Proc-Type|DEK-Info): [\x20-\x7e]{1,120}$/.test(t)) { headers = true; continue; }
+      if (t === '' && (headers || b64.length === 0)) continue;
+      if (!/^[A-Za-z0-9+/]{1,76}={0,2}$/.test(t)) { ok = false; break; }
+      b64.push(t);
+    }
+    if (closed && ok && b64.length) {
+      const w = b64[0].length;
+      const widthsOk = b64.length === 1 ? w <= 76 : (w >= 48 && w <= 76 && b64.slice(0, -1).every((x) => x.length === w) && b64[b64.length - 1].length <= w);
+      const body = b64.join('');
+      const padOk = body.length % 4 === 0 && b64.slice(0, -1).every((x) => !x.includes('='));
+      let derOk = headers;
+      if (!derOk && padOk) { const bytes = Buffer.from(body, 'base64'); derOk = bytes.length >= 2 && bytes[0] === 0x30; }
+      if (widthsOk && padOk && derOk) for (let k = i + 1; k < j; k++) skip.add(k);
+    }
+    i = (closed ? j : Math.max(i, j - 1));
+  }
+  return skip;
+}
 const startedAt = Date.now();
 let totalBytes = 0;
 
@@ -612,18 +650,12 @@ for (const f of files) {
   // Cuerpo base64 de un bloque PEM («-----BEGIN X-----» … «-----END X-----»): no es código, y el base64
   // aleatorio de un certificado o una clave contiene de vez en cuando «/RSA+» o «+MODP/», que las reglas
   // de texto tomaban por un uso de RSA o de Diffie-Hellman (~1 % de los certificados RSA-3072). Las
-  // líneas de los marcadores se siguen escaneando (la regla de material de claves vive ahí). El salto
-  // solo cubre líneas de base64 puro o cabeceras RFC 1421; cualquier otra línea lo corta, así que un
-  // BEGIN sin END no puede esconder código.
-  let inPemBody = false;
+  // líneas de los marcadores se siguen escaneando (la regla de material de claves vive ahí). Solo se
+  // salta un bloque cerrado, de base64 estricto y ancho fijo, que decodifica a DER: ver pemBodyRanges.
+  const pemSkip = pemBodyRanges(lines);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (inPemBody) {
-      const t = line.trim();
-      if (/^-----END [A-Z0-9 ]{1,64}-----$/.test(t)) inPemBody = false;
-      else if (PEM_BODY_LINE.test(t)) continue;
-      else inPemBody = false;
-    } else if (/^-----BEGIN [A-Z0-9 ]{1,64}-----$/.test(line.trim())) inPemBody = true;
+    if (pemSkip.has(i)) continue;
     // El tope anterior era de 1000 caracteres, y los bundles minificados y los lockfiles de una
     // sola línea son precisamente donde se esconde la criptografía de terceros: dos bundles con la
     // misma criptografía daban veredictos opuestos solo por la longitud de la línea.
@@ -1084,7 +1116,7 @@ function buildReport() {
       L.push(`### ${e.name}`, '', e.why, '');
       if (e.def.whyNow) L.push(`**Why it cannot wait.** ${e.def.whyNow}`, '');
       L.push('Locations:', '');
-      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (codeOf(e) > e.hits.length) L.push(`- … ${codeOf(e) - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
     }
@@ -1099,7 +1131,7 @@ function buildReport() {
     for (const e of deadline) {
       L.push(`### ${e.name}`, '', e.why, '');
       L.push('Locations:', '');
-      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (codeOf(e) > e.hits.length) L.push(`- … ${codeOf(e) - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
     }
@@ -1128,7 +1160,7 @@ function buildReport() {
       L.push('Sources:', '');
       for (const l of e.def.advisory.links) L.push(`- ${l}`);
       L.push('', 'Locations:', '');
-      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (e.code > e.hits.length) L.push(`- … ${e.code - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
     }
