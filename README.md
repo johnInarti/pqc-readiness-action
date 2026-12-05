@@ -296,11 +296,14 @@ SARIF note. The advisory never changes `findings`, the badge, the baseline or a 
 without certificates gets exactly the same output as before, including one whose only "certificate"
 is a PEM template or stub in code (fewer than 128 base64 characters between the markers, in a file
 that is not `.pem`, `.crt`, `.cer` or `.der`) or whose only `.der` files are keys or CRLs
-(a `.der` not shaped like a certificate is neither a certificate nor a scanned file).
+(a `.der` not shaped like a certificate, and with no `-----BEGIN ` marker, is neither a certificate
+nor a scanned file; a PEM saved as `.der` is read as a certificate file).
 
-Certificate names come from the scanned repository and are treated as hostile: control characters
-are replaced in the log, names are shown as code spans in Markdown (no link, image, HTML or heading
-can render) and cut at 200 characters, and tables list at most 50 certificates with the rest
+Certificate names come from the scanned repository and are treated as hostile: control, bidi and
+invisible characters (zero-width spaces and joiners, soft hyphen, BOM, Hangul fillers, tag
+characters) are replaced in the log and the report, the short name is the subject's own CN (a
+comma escaped inside another attribute cannot smuggle one in), names are shown as code spans in Markdown (no link, image, HTML or heading
+can render) and cut at 200 characters (never inside a surrogate pair), and tables list at most 50 certificates with the rest
 counted; the CBOM keeps every certificate and its full name. A certificate whose validity dates
 cannot be read gets no date in the CBOM, rather than an invented one. Quotes and verification:
 [`FUENTES-CHROME-P256-2026-12.md`](FUENTES-CHROME-P256-2026-12.md).
@@ -310,9 +313,13 @@ content is not base64 or is not an X.509 certificate, in a certificate file (`.p
 `.cer`), or anywhere else when it carries at least 128 base64 characters; a `BEGIN` with no `END`
 in a certificate file; and a binary `.der`, `.cer` or `.crt` shaped like a certificate that
 `node:crypto` cannot read. Those are counted and reported, never guessed. A PEM written as
-adjacent string literals (`"..." + "..."`, Python or C implicit concatenation, a JSON string with
-`\/`) is joined and parsed. At most 5 000 blocks are read per file, and the scan deadline is
-checked inside the file; either limit is reported as truncated coverage.
+adjacent string literals is joined and parsed: `+`, `,`, `.` (PHP), `&`, `<>` (Elixir), `||` (SQL),
+`..` (Lua), Objective-C `@"..."`, Python and C implicit concatenation, C, Ruby and shell backslash
+continuation, `#` comments after each line, a JSON string with `\/`, and `&#13;`, `&#10;` or
+`<br>` line breaks; the join is linear (whitespace first, then a fixed-length pattern) and only runs
+when the plain block is not base64. At most 5 000 real blocks are read per file (templates and
+stubs do not count), and the scan deadline is checked inside the file and after it; either limit is
+reported as truncated coverage.
 
 Not covered, and not reported as unparsed (the scan cannot see them): PKCS#7 (`.p7b`, `BEGIN
 PKCS7`) and PKCS#12 bundles; `TRUSTED CERTIFICATE` and `X509 CERTIFICATE` blocks; a PEM that is

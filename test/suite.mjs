@@ -1722,6 +1722,106 @@ check('red team: a v1 or keyUsage-only self-signed P-256 certificate is never la
   assert(JSON.parse(cbom('rt-anchor.json').metadata.properties.find((p) => p.name === 'fractalai:certificates').value).p256_self_signed_not_ca === 2, 'metadata count missing');
 });
 
+// ─────────── Red team, round 2 (2026-12-05): each case was reproduced first ───────────
+check('red team 2: the string-literal joiner is linear; a quote followed by 300 000 spaces took 20-90 s (quadratic regex)', () => {
+  for (const q of ['"', "'", '`']) {
+    const t = `-----BEGIN CERTIFICATE-----\n${(q + ' '.repeat(300000) + 'x').repeat(3)}\n-----END CERTIFICATE-----\n`;
+    const t0 = Date.now(); const r = CERT.pemBlocks(t); const ms = Date.now() - t0;
+    assert(r.blocks.length === 1 && ms < 1000, `quote ${q}: ${ms} ms`);
+  }
+  const mix = `-----BEGIN CERTIFICATE-----\n${'"+'.repeat(300000)}${'#'.repeat(300000)}${'<br'.repeat(300000)}${'\\'.repeat(300000)}\n-----END CERTIFICATE-----\n`;
+  const t1 = Date.now(); CERT.pemBlocks(mix); const ms1 = Date.now() - t1;
+  assert(ms1 < 1000, `operators, comments, tags and backslashes: ${ms1} ms`);
+  const d = fixture('rt2-redos', {
+    'src/a.js': `const c = \`-----BEGIN CERTIFICATE-----\n"${' '.repeat(300000)}x\n-----END CERTIFICATE-----\`;\nconst s = crypto.createSign("RSA-SHA256");\n`,
+    'src/a.py': `C = """-----BEGIN CERTIFICATE-----\n'${' '.repeat(300000)}x\n-----END CERTIFICATE-----"""\n`,
+  });
+  const t2 = Date.now(); const r2 = run([`--path=${d}`, '--output=rt2-redos.json']); const ms2 = Date.now() - t2;
+  assert(r2.code === 0 && ms2 < 3000 && !/deadline was reached/.test(r2.out), `scan exit ${r2.code} in ${ms2} ms`);
+  assert(vulnNames(cbom('rt2-redos.json')).includes('RSA'), 'the rest of the scan was lost');
+});
+
+const fmtPem = (der) => {
+  const b64 = der.toString('base64'); const lines = b64.match(/.{1,64}/g);
+  const B = '-----BEGIN CERTIFICATE-----'; const E = '-----END CERTIFICATE-----';
+  return {
+    php: `$c = "${B}\\n" .\n${lines.map((l) => `  "${l}\\n" .`).join('\n')}\n  "${E}\\n";`,
+    objc: `NSString *c = @"${B}\\n"\n${lines.map((l) => `  @"${l}\\n"`).join('\n')}\n  @"${E}\\n";`,
+    c_backslash: `const char *c = "${B}\\n\\\n${lines.map((l) => `${l}\\n\\`).join('\n')}\n${E}\\n";`,
+    ruby_backslash: `C = "${B}\\n" \\\n${lines.map((l) => `  "${l}\\n" \\`).join('\n')}\n  "${E}\\n"`,
+    python_comments: `C = (\n  "${B}\\n"  # root\n${lines.map((l) => `  "${l}\\n"  # x`).join('\n')}\n  "${E}\\n")`,
+    elixir: `@c "${B}\\n" <>\n${lines.map((l) => `  "${l}\\n" <>`).join('\n')}\n  "${E}\\n"`,
+    sql: `SELECT '${B}' ||\n${lines.map((l) => ` '${l}' ||`).join('\n')}\n '${E}';`,
+    lua: `c = "${B}\\n" ..\n${lines.map((l) => ` "${l}\\n" ..`).join('\n')}\n "${E}\\n"`,
+    wrap60: `const char *c = "${B}\\n\\\n${b64.match(/.{1,60}/g).map((l) => `${l}\\n\\`).join('\n')}\n${E}\\n";`,
+    xml_entity: `<c>${B}&#13;\n${lines.join('&#13;\n')}&#13;\n${E}</c>`,
+    html_br: `<pre>${B}<br>${lines.join('<br>')}<br>${E}</pre>`,
+  };
+};
+check('red team 2: a certificate pasted as string literals in PHP, Objective-C, C/Ruby continuation, Python with comments, Elixir, SQL, Lua, 60-column wrapping, XML entities and <br> is parsed (it was counted unparseable or ignored)', () => {
+  const want = CERT.inspect(C_INT_P256).fingerprint256;
+  for (const [n, t] of Object.entries(fmtPem(C_INT_P256))) {
+    const r = CERT.pemBlocks(t);
+    const info = r.blocks[0] && r.blocks[0].der && CERT.inspect(r.blocks[0].der);
+    assert(r.blocks.length === 1 && info && info.fingerprint256 === want, `${n}: ${r.blocks.length} block(s), ${info ? 'other certificate' : r.blocks[0] && r.blocks[0].real ? 'counted unparseable' : 'ignored'}`);
+  }
+  // A base64 '+' or '/' inside a literal is kept; only the operator between two quotes goes.
+  assert(CERT.joinLiterals(`"a+" + "b/" "c"`) === '"a+b/c"' && CERT.joinLiterals(`"a\\/b\\n" \\\n "c"`) === '"a/bc"', `joinLiterals ${CERT.joinLiterals('"a+" + "b/" "c"')} ${CERT.joinLiterals('"a\\/b\\n" \\\n "c"')}`);
+});
+
+check('red team 2: a PEM certificate saved with a .der extension is read as a certificate file; it was silently skipped', () => {
+  const d = fixture('rt2-pemder', { 'pki/root.der': X509.toPem(C_ROOT_P256), 'keys/key.der': certKeys.rsa.privateKey.export({ type: 'pkcs8', format: 'der' }), 'app.js': 'const s = crypto.createSign("RSA-SHA256");\n' });
+  const r = run([`--path=${d}`, '--output=rt2-pemder.json']);
+  const m = certMeta('rt2-pemder.json');
+  assert(r.code === 0 && m && m.parsed === 1 && m.p256_ca === 1 && m.unparsed === 0, `metadata ${JSON.stringify(m)}`);
+  const c = certComps(cbom('rt2-pemder.json'))[0];
+  assert(c.evidence.occurrences.map((o) => `${o.location}:${o.line}`).join() === 'pki/root.der:1', `occurrences ${JSON.stringify(c.evidence.occurrences)}`);
+  // The DER key is still not a certificate and not a scanned file; the PEM .der is a scanned file.
+  assert(cbom('rt2-pemder.json').metadata.properties.find((p) => p.name === 'fractalai:files_scanned').value === '2', 'files scanned');
+});
+
+check('red team 2: only real blocks count toward the per-file block cap; 5 002 PEM templates in code hid the certificate after them', () => {
+  const tpl = 'x = "-----BEGIN CERTIFICATE-----\\n" + b + "\\n-----END CERTIFICATE-----";\n';
+  const t = tpl.repeat(CERT.MAX_PEM_BLOCKS + 2) + `const CA = \`${X509.toPem(C_ROOT_P256)}\`;\n`;
+  const r = CERT.pemBlocks(t);
+  assert(!r.capped && r.blocks.filter((b) => b.real).length === 1 && r.blocks.find((b) => b.real).der, `capped ${r.capped}, real ${r.blocks.filter((b) => b.real).length}`);
+  const r2 = CERT.pemBlocks(tpl.repeat(5) + X509.toPem(C_ROOT_P256).repeat(3), { certFile: true, max: 2 });
+  assert(r2.capped && r2.blocks.filter((b) => b.real).length === 2, `certFile cap: ${r2.blocks.length} blocks, capped ${r2.capped}`);
+  const d = fixture('rt2-cap', { 'src/a.js': t });
+  const s = run([`--path=${d}`, '--output=rt2-cap.json']);
+  const m = certMeta('rt2-cap.json');
+  assert(s.code === 0 && m && m.parsed === 1 && m.p256_ca === 1 && !/certificate blocks/.test(s.out), `metadata ${JSON.stringify(m)}`);
+});
+
+check('red team 2: an escaped comma cannot smuggle a CN into the displayed name (O="x, CN=ISRG Root X2", CN=evil.example shows evil.example)', () => {
+  const der = X509.makeCert({ subjectCN: 'unused', subjectName: X509.nameOfRdns([['2.5.4.10', 'x, CN=ISRG Root X2'], ['2.5.4.3', 'evil.example']]), subjectKey: certKeys.p256b, ca: true, serial: 12 });
+  assert(CERT.shortName(CERT.inspect(der)) === 'evil.example', `shortName ${CERT.shortName(CERT.inspect(der))}`);
+  assert(CERT.rdns('CN=a\\\\, O=b').join('|') === 'CN=a\\\\|O=b' && CERT.rdns('CN=a\\, O=b').length === 1, 'an escaped backslash before a separator');
+  const d = fixture('rt2-spoof', { 'ca.pem': X509.toPem(der) });
+  run([`--path=${d}`, '--output=rt2-spoof.json']);
+  const names = certComps(cbom('rt2-spoof.json')).map((c) => c.name);
+  assert(names.join() === 'evil.example', `CBOM name ${names}`);
+});
+
+check('red team 2: invisible and bidi characters in a certificate name are replaced; "Goo\\u200bgle" passed as Google', () => {
+  const inv = ['\u00ad', '\u034f', '\u061c', '\u115f', '\u180e', '\u200b', '\u200c', '\u200d', '\u2060', '\u2061', '\u2062', '\u2063', '\u2064', '\u3164', '\ufeff', '\ufff9', '\ufffa', '\ufffb', '\u{e0000}', '\u{e0001}', '\u{e0041}', '\u{e007f}'];
+  for (const ch of inv) assert(CERT.cleanName(`Goo${ch}gle`) === 'Goo?gle', `U+${ch.codePointAt(0).toString(16)} not cleaned`);
+  assert(CERT.cleanName('Göögle ✓ 証明書') === 'Göögle ✓ 証明書', 'visible text changed');
+  const der = X509.makeCert({ subjectCN: 'Goo\u200bgle Trust\u{e0001} CA', subjectKey: certKeys.p256a, ca: true, serial: 13 });
+  const d = fixture('rt2-inv', { 'ca.pem': X509.toPem(der) });
+  const r = run([`--path=${d}`, '--output=rt2-inv.json', '--report=rt2-inv.md']);
+  const md = fs.readFileSync(path.join(WORK, 'rt2-inv.md'), 'utf8');
+  assert(md.includes('Goo?gle Trust? CA') && !/[\u200b\u{e0001}]/u.test(md + r.out), 'an invisible character reached the report or the log');
+});
+
+check('red team 2: truncating a name never splits a surrogate pair', () => {
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  const a = CERT.cleanName(`${'A'.repeat(CERT.NAME_MAX - 1)}😀tail`);
+  assert(!lone.test(a) && a.endsWith('A…') && a.length === CERT.NAME_MAX, `cut ${JSON.stringify(a.slice(-3))}`);
+  const b = CERT.cleanName(`${'A'.repeat(CERT.NAME_MAX - 2)}😀tail`);
+  assert(!lone.test(b) && b.endsWith('😀…'), `kept ${JSON.stringify(b.slice(-3))}`);
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');

@@ -114,40 +114,74 @@ const B64 = /^[A-Za-z0-9+/]+={0,2}$/;
  * timestamp (`deadlineHit`); both are reported by the caller as truncated coverage.
  *
  * Each block: { line, der, real }.
- *   - der: the DER bytes, when the text between the markers is base64 once line breaks, "\n"
- *     escapes and (as a second try) string-literal concatenation ("..." + "...", "..." "...",
- *     "...", "...") and backslash-escaped slashes are removed; otherwise null.
+ *   - der: the DER bytes, when the text between the markers is base64 once line breaks and "\n"
+ *     escapes are removed or, only when that fails, once `joinLiterals` has removed string-literal
+ *     concatenation; otherwise null.
  *   - real: whether the block should be counted as an unparseable certificate if it does not parse.
  *     In a certificate file (`certFile`) every block is real. In any other file a block is real
  *     only with at least MIN_SOURCE_B64 base64 characters: below that it is a template or a stub.
+ *     Only real blocks count toward `max`: a file of templates is not "more blocks than the cap".
  */
 export function pemBlocks(text, { certFile = false, max = MAX_PEM_BLOCKS, deadline = 0 } = {}) {
   const blocks = [];
-  let pos = 0; let line = 1; let counted = 0; let dangling = false; let capped = false; let deadlineHit = false;
+  let pos = 0; let line = 1; let counted = 0; let real = 0; let dangling = false; let capped = false; let deadlineHit = false;
   for (;;) {
     const b = text.indexOf(PEM_B, pos);
     if (b < 0) break;
     const e = text.indexOf(PEM_E, b + PEM_B.length);
     if (e < 0) { dangling = true; break; }        // no END after this BEGIN, so none after any later one
-    if (blocks.length >= max) { capped = true; break; }
     if (deadline && Date.now() > deadline) { deadlineHit = true; break; }
     const nb = text.lastIndexOf(PEM_B, e);          // the innermost BEGIN before this END
-    for (let i = text.indexOf('\n', counted); i !== -1 && i < nb; i = text.indexOf('\n', i + 1)) line++;
-    counted = nb;
     const raw = text.slice(nb + PEM_B.length, e);
     const plain = raw.replace(/\\r|\\n/g, '').replace(/\s+/g, '');
-    // Adjacent string literals: a closing quote, an optional + or comma, an opening quote. A bare
-    // '+' is a base64 character, so only the operator BETWEEN two quotes is removed.
-    const joined = raw.replace(/\\r|\\n/g, '').replace(/["'`]\s*[+,]?\s*["'`]/g, '').replace(/\\\//g, '/').replace(/\s+/g, '');
     let der = null; let n = 0;
     if (plain && B64.test(plain)) { der = Buffer.from(plain, 'base64'); n = plain.length; }
-    else if (joined && B64.test(joined) && joined.length >= MIN_SOURCE_B64) { der = Buffer.from(joined, 'base64'); n = joined.length; }
-    else { const runs = plain.match(/[A-Za-z0-9+/]{64,}/g) || []; n = runs.reduce((a, r) => a + r.length, 0); }
-    const real = certFile || n >= MIN_SOURCE_B64;
-    blocks.push({ line, der: real ? der : null, real });
+    else {
+      const joined = joinLiterals(raw);
+      if (joined && B64.test(joined) && joined.length >= MIN_SOURCE_B64) { der = Buffer.from(joined, 'base64'); n = joined.length; }
+      else n = Math.max(b64Run(plain), b64Run(joined));
+    }
+    const isReal = certFile || n >= MIN_SOURCE_B64;
+    if (isReal) {
+      if (real >= max) { capped = true; break; }
+      real++;
+    }
+    for (let i = text.indexOf('\n', counted); i !== -1 && i < nb; i = text.indexOf('\n', i + 1)) line++;
+    counted = nb;
+    blocks.push({ line, der: isReal ? der : null, real: isReal });
     pos = e + PEM_E.length;
   }
   return { blocks, dangling, capped, deadlineHit };
+}
+
+/** Base64 characters in runs of at least 64 (one PEM line), summed. */
+const b64Run = (s) => (s.match(/[A-Za-z0-9+/]{64,}/g) || []).reduce((a, r) => a + r.length, 0);
+
+/**
+ * The text between two PEM markers with string-literal concatenation removed, so a certificate
+ * pasted into source code as one literal per line reads as base64. Every step is linear: whitespace
+ * goes first, so the join below is a fixed-length pattern (at most five characters) that cannot
+ * backtrack. (The previous pattern, a quote, \s*, an optional operator, \s* and a quote, was
+ * quadratic: a quote followed by 300 000 spaces took minutes.)
+ *
+ * Removed, in order: the XML/HTML line-break entities &#13; &#10; and <br>; comments that start
+ * with '#' (Python, Ruby, shell: '#' is not a base64 character, '//' is base64 and is kept);
+ * "\r" and "\n" escapes; whitespace; backslash-escaped slashes (JSON); every other backslash (C,
+ * Ruby and shell line continuation); and a closing quote, an optional operator and an opening
+ * quote, where the operator is + , . & <> || .. (Java/JS/Go/C#, Python implicit, PHP, VB, Elixir,
+ * SQL, Lua) with an optional @ (Objective-C @"..."). A bare + is a base64 character, so only an
+ * operator BETWEEN two quotes is removed.
+ */
+export function joinLiterals(raw) {
+  return raw
+    .replace(/&#(?:13|10|x0?[aAdD]);/g, '')
+    .replace(/#[^\n]*/g, '')
+    .replace(/\\r|\\n/g, '')
+    .replace(/\s+/g, '')
+    .replace(/<br\/?>/gi, '')
+    .replace(/\\\//g, '/')
+    .replace(/\\/g, '')
+    .replace(/["'`](?:[+,.&]|<>|\|\||\.\.)?@?["'`]/g, '');
 }
 
 /**
@@ -198,11 +232,19 @@ export function certTime(s) {
 }
 
 /** Text from a certificate, for a log or a document: control characters (C0, C1, line and
- *  paragraph separators, bidi overrides) replaced by "?", and at most `max` characters. */
+ *  paragraph separators, bidi marks, overrides and isolates) and invisible characters (soft hyphen,
+ *  combining grapheme joiner, Hangul fillers, zero-width spaces and joiners, word joiner and
+ *  invisible operators, BOM, interlinear annotation marks, tag characters) replaced by "?", so a
+ *  name cannot hide text or pass for another one ("Goo\u200bgle"); at most `max` UTF-16 units,
+ *  never cutting a surrogate pair in half. */
 export const NAME_MAX = 200;
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
 export function cleanName(s, max = NAME_MAX) {
-  const c = String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '?');
-  return c.length > max ? `${c.slice(0, max)}…` : c;
+  const c = String(s ?? '').replace(UNSAFE, '?');
+  if (c.length <= max) return c;
+  let cut = c.slice(0, max);
+  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
+  return `${cut}…`;
 }
 /** The same text for a Markdown table cell or list item: a code span, so nothing in a certificate
  *  name can render as a link, an image, HTML, emphasis, a heading or a mention, with the pipe
@@ -256,9 +298,23 @@ export function classify(info) {
 export const roleLabel = (info) => (info.ca
   ? (info.selfSigned ? 'CA, self-signed (root)' : 'CA, not self-signed (subordinate or cross-certificate)')
   : (info.selfSigned ? 'not marked as a CA (no basicConstraints cA=TRUE), self-signed: if used as a trust anchor it may be in scope' : 'leaf (not a CA)'));
-const shortName = (info) => {
-  const cn = /(?:^|, )CN=([^,]+)/.exec(info.subject);
-  return cn ? cn[1] : info.subject || info.fingerprint256.slice(0, 16);
+/** The RDNs of a subject as node:crypto writes it (joined with ", " by inspect), split only on a
+ *  separator that is not escaped: in `O=x\, CN=ISRG Root X2, CN=evil.example` the first comma is
+ *  part of the O value, so the CN is evil.example, not the name smuggled into O. */
+export function rdns(subject) {
+  const out = []; let cur = '';
+  for (let i = 0; i < subject.length; i++) {
+    const ch = subject[i];
+    if (ch === '\\' && i + 1 < subject.length) { cur += ch + subject[i + 1]; i++; continue; }
+    if (ch === ',' && subject[i + 1] === ' ') { out.push(cur); cur = ''; i++; continue; }
+    cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+export const shortName = (info) => {
+  const cn = rdns(info.subject).find((r) => r.startsWith('CN='));
+  return cn ? cn.slice(3) : info.subject || info.fingerprint256.slice(0, 16);
 };
 
 /**

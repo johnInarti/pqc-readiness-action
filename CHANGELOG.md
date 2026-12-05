@@ -47,6 +47,16 @@ deadline checked inside the file); certificate names could forge log lines and M
 sanitised, code spans, 200 characters, 50 rows per table); a self-signed P-256 certificate without
 basicConstraints was called "not affected".
 
+A second red-team pass (2026-12-05, each case now a test): the string-literal joiner was a
+quadratic regex (a quote followed by 300 000 spaces: 20 s in a `.js`, 90 s in a `.py`; now linear,
+about 3 ms, and run only when the plain block is not base64); a PEM certificate saved as `.der` was
+silently skipped; PHP, Objective-C, backslash continuation, Elixir, SQL, Lua, `#`-commented,
+60-column, XML-entity and `<br>` literals were counted unparseable or ignored (now parsed); 5 002
+PEM templates in code used up the 5 000-block cap and hid a real certificate after them (only real
+blocks count now); `O="x, CN=ISRG Root X2", CN=evil.example` was shown as "ISRG Root X2" (now
+evil.example); zero-width, soft-hyphen, BOM, filler and tag characters passed through names; and
+the 200-character cut could split a surrogate pair.
+
 **Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
 byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the
 scan past its deadline and the gate passed on what it had read.

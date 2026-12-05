@@ -45,6 +45,8 @@ export function keyPair(spec) {
 
 /** A Name with one CN (any string, so a test can put hostile text in it), or the empty Name. */
 export const nameOf = (cn) => (cn === '' ? seq() : name(cn));
+/** A Name with one RDN per [oid, value] pair, in order (to put hostile text in any attribute). */
+export const nameOfRdns = (pairs) => seq(...pairs.map(([o, v]) => set(seq(oid(o), utf8(v)))));
 /** A UTCTime with arbitrary content, to encode a date that does not exist. */
 export const rawUtc = (s) => tlv(0x17, Buffer.from(s, 'ascii'));
 /** keyUsage (critical) with keyCertSign and cRLSign only. */

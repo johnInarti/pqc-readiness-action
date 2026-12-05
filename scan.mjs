@@ -564,7 +564,9 @@ for (const f of files) {
         continue;
       }
     }
-    if (ext0 === '.der') { skipped.nonCertDer++; continue; }
+    // Un .der que en realidad es PEM (texto con un marcador «-----BEGIN ») no se descarta en
+    // silencio: sigue por el camino de texto como archivo de certificado.
+    if (ext0 === '.der' && !buf.includes('-----BEGIN ')) { skipped.nonCertDer++; continue; }
     if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) text = buf.toString('utf16le');
     else if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) { buf.swap16(); text = buf.toString('utf16le'); }
     else if (buf.subarray(0, 8192).includes(0)) { skipped.notUtf8++; continue; }
@@ -601,7 +603,8 @@ for (const f of files) {
     }
     if (r.dangling && certFile) certState(mod).stats.unparsed++;
     if (r.capped) skipped.pemCap++;
-    if (r.deadlineHit) { skipped.deadline = true; break; }
+    // El plazo se mira tambien al volver: el ultimo bloque pudo consumirlo entero.
+    if (r.deadlineHit || Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
   }
 
   for (let i = 0; i < lines.length; i++) {
