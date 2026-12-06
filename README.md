@@ -513,11 +513,13 @@ The honest state of it:
 **What would leave your runner, precisely.** Not the CBOM you have on disk. Every
 `fractalai:location` property, every `evidence.occurrences` entry and every certificate location
 context is stripped first, so no `path/to/file.ts:LINE` from your repository crosses the wire. The
-coverage notes are rebuilt from counts only (the names of excluded data documents stay on disk), and
-a certificate's subject, issuer and name are sent only as `sha256:` plus the first 16 hex digits of
-their SHA-256 (a short hash of a guessable name can be confirmed by someone who guesses it; it is not
-encryption). As a last check, any other value that still contains a scanned path, file name or
-certificate name component is replaced by `[withheld]`. What would be sent is the algorithm
+coverage notes are rebuilt from counts only (the names of excluded data documents stay on disk). A
+certificate's name, subject, issuer, reference and SHA-256 fingerprint are sent only as HMAC-SHA-256
+values keyed with a random salt that is drawn on every run and never sent, so they cannot be looked up
+in Certificate Transparency logs or guessed from a dictionary, and the same certificate hashes
+differently each time; its validity dates are sent to the day. As a last check, any other value that
+still contains a scanned path, file name, certificate name component or fingerprint as a whole token is
+replaced by `[withheld]`. What would be sent is the algorithm
 families, their occurrence counts, and the file count. No file contents, no code snippets, no secret
 values, no repository or organisation name, no identifier of you or your runner. When a seal is
 returned, the exact redacted document is written next to the CBOM so you can read, diff and keep

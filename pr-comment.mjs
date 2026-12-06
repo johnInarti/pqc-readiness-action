@@ -90,12 +90,14 @@ function familiesFromCbom() {
 
 /**
  * The coverage notes can name files of the scanned repository, and a fork controls those names (red team
- * round 6, F3). scan.mjs already writes each name inside a code span; here every code span is kept as is
- * and, outside them, HTML, links, images and @mentions are neutralised, so a crafted CBOM cannot either.
+ * round 6, F3). Code spans are not a boundary to rely on: Markdown code spans pair backtick runs of equal
+ * length, so ``z`y``<img> escaped a single-backtick parser (round 7, R7-4). Everything is escaped instead:
+ * backslash first, then backticks, brackets and angle brackets, and every @ is broken so it cannot mention.
  */
 function safeLimits(s) {
-  return String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part
-    : part.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([[\]\\])/g, '\\$1').replace(/@/g, '@\u200b').replace(/`/g, "'"))).join('');
+  return String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    .replace(/\\/g, '\\\\').replace(/`/g, "'").replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/([[\]])/g, '\\$1').replace(/@/g, '@\u200b');
 }
 
 const { vulnerable, resistant, review, limits, profiles, conflicts } = familiesFromCbom();

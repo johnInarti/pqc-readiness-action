@@ -103,8 +103,10 @@ treated as a CBOM.
 **Excluded-document names could inject Markdown (v1.6.0 before release):** the names were written raw
 into `report.md`, the job summary and, through the coverage notes, the pull-request comment, so a file
 named `<img src=x onerror=alert(1)>.json` or `@some-org team.json` became HTML or a mention. Each name
-is now a code span (backticks replaced, `|` escaped, control characters removed), and the PR comment
-neutralises HTML, links and mentions outside code spans on its own.
+is now a code span (backticks replaced, `|` escaped, control characters removed). The PR comment does
+not rely on code spans (a seventh pass bypassed that with backtick runs of unequal length): in the
+coverage notes it escapes backslashes, brackets and angle brackets, replaces backticks and breaks every
+`@`.
 
 **`seal: true` sent file paths (all versions up to v1.5.0):** the redacted copy kept
 `evidence.occurrences` (path and line of every finding) while the log said no paths leave the runner.
@@ -113,7 +115,23 @@ coverage notes named excluded data documents, and certificate subject and issuer
 as the component name) were sent as is. The coverage notes are now rebuilt from counts only, certificate
 names are sent as a SHA-256 prefix, certificate location contexts are removed, and any other value that
 still contains a scanned path, file name or certificate name component is withheld. A test captures what
-is actually sent with a local server and checks every string in it.
+is actually sent with a local server and checks every string in it. A seventh pass found that the full
+certificate SHA-256 fingerprint was still sent (in the component `bom-ref` and in
+`fractalai:sha256_fingerprint`), and a crt.sh lookup of it returns the subject, issuer and SANs; and that
+the name hashes were unsalted, so `CN=db` was `sha256("db")`. In the transmitted copy only, the name,
+subject, issuer, `bom-ref` (and every reference to it) and fingerprint are now HMAC-SHA-256 values keyed
+with a random salt drawn on every run and never sent (the fingerprint property becomes
+`fractalai:certificate_id`), and the validity dates are cut to the day. The local CBOM is unchanged. The
+last-line check now matches a path as a whole token and skips the values the tool composes from its own
+tables: a file named `a.js` had blanked the CycloneDX `$schema`.
+
+**Baseline keys could forge workflow commands (all versions up to v1.5.0):** the `counts` keys of the
+baseline, which comes from the branch under review, were printed raw in the log and the job summary, so
+a key containing `\n::error title=...` or `::stop-commands::` forged workflow commands and a key with
+`<img>` or `@org` became HTML or a mention; a non-string `created_at` crashed the scan. Keys that are not
+algorithm family ids are now ignored and counted (never printed), names reach the log through the same
+control-character filter as file names and Markdown escaped, and `created_at` is shown only when it is an
+ISO date string.
 
 **Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
 byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the

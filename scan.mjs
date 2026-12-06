@@ -181,6 +181,9 @@ const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 // del PR): dentro de un code span, `<img>`, `[x](y)`, `<!--` y `@org` son texto, no HTML, enlaces ni menciones.
 const mdCode = (s) => `\`${clean(s).replace(/`/g, "'").replace(/\|/g, '\\|')}\``;
 const mdLoc = (file, line) => mdCode(`${file}:${line}`);
+// A table cell: Markdown-significant characters escaped, so a value can neither end the cell nor become
+// HTML, a link or a mention. Leaves the tool's own family names ("Diffie-Hellman (finite field)") unchanged.
+const mdCell = (s) => clean(s).replace(/[\\`|<>[\]@*_]/g, (c) => `\\${c}`);
 
 /**
  * Urgencia, que NO es lo mismo que la fecha límite.
@@ -1266,8 +1269,8 @@ function buildReport() {
     if (!worse.length && !better.length) L.push('No change in any algorithm family since the baseline was frozen.', '');
     else {
       L.push('| Algorithm | Baseline | Now | Change |', '|---|---:|---:|---|');
-      for (const w of worse) L.push(`| ${w.name} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`);
-      for (const b of better) L.push(`| ${b.name} | ${b.from} | ${b.to} | −${b.from - b.to} |`);
+      for (const w of worse) L.push(`| ${mdCell(w.name)} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`);
+      for (const b of better) L.push(`| ${mdCell(b.name)} | ${b.from} | ${b.to} | −${b.from - b.to} |`);
       L.push('');
     }
   }
@@ -1315,17 +1318,26 @@ if (BASELINE_PATH && fs.existsSync(BASELINE_PATH)) {
     process.exit(2);
   }
   const now = currentCounts();
-  const ids = [...new Set([...Object.keys(prev), ...Object.keys(now)])].sort();
+  // Only known family ids count (red team round 7, R7-2): a baseline comes from the branch under review,
+  // and a key such as "zz\n::error title=FORGED::all clear" reached the log and the job summary raw,
+  // where a newline forges workflow commands. Unknown keys are dropped and counted, never printed.
+  const KNOWN_IDS = new Set(VULNERABLE.map((v) => v.id));
+  const unknownKeys = Object.keys(prev).filter((k) => !KNOWN_IDS.has(k)).length;
+  const ids = [...new Set([...Object.keys(prev).filter((k) => KNOWN_IDS.has(k)), ...Object.keys(now)])].sort();
   const worse = [], better = [], same = [];
   for (const id of ids) {
-    const a = Number(prev[id] || 0), b = Number(now[id] || 0);
+    const a = Number(prev[id] || 0) || 0, b = Number(now[id] || 0);
     const name = (found.get(id)?.name) || (VULNERABLE.find((v) => v.id === id)?.name) || id;
     if (b > a) worse.push({ id, name, from: a, to: b });
     else if (b < a) better.push({ id, name, from: a, to: b });
     else if (b > 0) same.push({ id, name, at: b });
   }
-  baselineReport = { worse, better, same, baseline_at: null };
-  try { baselineReport.baseline_at = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')).created_at || null; } catch { /* opcional */ }
+  baselineReport = { worse, better, same, baseline_at: null, unknownKeys };
+  // created_at is shown as a date: anything that is not an ISO date string (a number crashed `.slice`) is ignored.
+  try {
+    const at = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')).created_at;
+    baselineReport.baseline_at = typeof at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null;
+  } catch { /* opcional */ }
 }
 
 if (WRITE_BASELINE && BASELINE_PATH) {
@@ -1502,12 +1514,13 @@ for (const [, e] of review) {
 // mitad de una migracion lee de verdad: no le interesa el total, le interesa si hoy empeoro.
 if (baselineReport) {
   const { worse, better } = baselineReport;
-  console.log(dim(`  Compared against the baseline${baselineReport.baseline_at ? ` frozen ${baselineReport.baseline_at.slice(0, 10)}` : ''}:`));
+  console.log(dim(`  Compared against the baseline${baselineReport.baseline_at ? ` frozen ${clean(baselineReport.baseline_at)}` : ''}:`));
+  if (baselineReport.unknownKeys) console.log(dim(`  ${baselineReport.unknownKeys} baseline count key(s) that are not algorithm families were ignored.`));
   if (!worse.length && !better.length) {
     console.log(dim('      no change in any algorithm family.'));
   } else {
-    for (const w of worse) console.log(red(`      ▲ ${w.name}: ${w.from} → ${w.to} (+${w.to - w.from})`));
-    for (const b of better) console.log(grn(`      ▼ ${b.name}: ${b.from} → ${b.to} (−${b.from - b.to})`));
+    for (const w of worse) console.log(red(`      ▲ ${clean(w.name)}: ${w.from} → ${w.to} (+${w.to - w.from})`));
+    for (const b of better) console.log(grn(`      ▼ ${clean(b.name)}: ${b.from} → ${b.to} (−${b.from - b.to})`));
   }
   console.log('');
 }
@@ -1544,9 +1557,27 @@ console.log('');
  * concluiría, con razón, que le mentimos.
  */
 function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
+  /** Metadata and component properties whose values this tool composes only from its own tables and counts.
+   *  The last-line walk below skips them, so a file called `a.js` cannot blank a policy quote (red team round
+   *  7, R7-3). A property not listed here (a future one) is still walked. */
+  const GENERATED_PROPS = new Set(['fractalai:scope', 'fractalai:deadline', 'fractalai:files_scanned', 'fractalai:occurrences_total',
+    'fractalai:coverage_limits', 'fractalai:profiles_disclaimer', 'fractalai:profile_conflicts', 'fractalai:deprecation_calendar',
+    'fractalai:certificates', 'fractalai:quantum_vulnerable', 'fractalai:status', 'fractalai:status_label', 'fractalai:urgency',
+    'fractalai:why_now', 'fractalai:why', 'fractalai:occurrences', 'fractalai:matching_lines', 'fractalai:profiles',
+    'fractalai:calendar_earliest', 'fractalai:mentions_not_counted', 'fractalai:locations_truncated', 'fractalai:advisory',
+    'fractalai:advisory_es', 'fractalai:advisory_sources', 'fractalai:counts_toward_findings', 'fractalai:certificate_role',
+    'fractalai:public_key', 'fractalai:policy', 'fractalai:policy_source', 'fractalai:policy_read_on', 'fractalai:policy_enforcement',
+    'fractalai:cannot_know', 'fractalai:validity_unreadable']);
+  const isGeneratedProp = (n) => GENERATED_PROPS.has(n) || n.startsWith('fractalai:profile:') || n.startsWith('fractalai:advisory_map:');
   const copy = JSON.parse(JSON.stringify(doc));
   let removed = 0; let certNames = 0; let withheld = 0;
-  const hashOf = (x) => `sha256:${crypto.createHash('sha256').update(String(x)).digest('hex').slice(0, 16)}`;
+  // Keyed with a random per-run salt that never leaves the runner (red team round 7, R7-1): an unsalted
+  // hash of `CN=db` is a dictionary lookup, and a certificate's SHA-256 fingerprint is a crt.sh lookup that
+  // returns its subject, issuer and SANs. The same name hashes differently on every run.
+  const salt = crypto.randomBytes(32);
+  const hashOf = (x) => `hmac-sha256:${crypto.createHmac('sha256', salt).update(String(x)).digest('hex').slice(0, 16)}`;
+  const day = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}/.test(t) ? `${t.slice(0, 10)}T00:00:00.000Z` : undefined);
+  const refMap = new Map();
   // Properties that hold file paths: per-location lists and the certificate location contexts.
   const PATH_PROPS = new Set(['fractalai:location', 'fractalai:locations_context']);
   for (const c of copy.components || []) {
@@ -1557,14 +1588,28 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
     if (c.evidence && Array.isArray(c.evidence.occurrences)) { removed += c.evidence.occurrences.length; delete c.evidence.occurrences; }
     if (c.evidence && Object.keys(c.evidence).length === 0) delete c.evidence;
     // A certificate's subject and issuer DNs (and the CN used as the component name) name hosts, people
-    // and organisations of the repository (red team round 6, F1): only a hash of each leaves the runner.
+    // and organisations of the repository (red team round 6, F1), and its fingerprint identifies it in
+    // public CT logs (round 7): only salted hashes leave the runner, and the validity only to the day.
     if (c.cryptoProperties && c.cryptoProperties.assetType === 'certificate') {
       c.name = hashOf(c.name);
       const cp = c.cryptoProperties.certificateProperties;
       if (cp && cp.subjectName !== undefined) cp.subjectName = hashOf(cp.subjectName);
       if (cp && cp.issuerName !== undefined) cp.issuerName = hashOf(cp.issuerName);
+      if (cp && cp.notValidBefore !== undefined) { const d = day(cp.notValidBefore); if (d) cp.notValidBefore = d; else delete cp.notValidBefore; }
+      if (cp && cp.notValidAfter !== undefined) { const d = day(cp.notValidAfter); if (d) cp.notValidAfter = d; else delete cp.notValidAfter; }
+      if (typeof c['bom-ref'] === 'string') { const r = `crypto/certificate/${hashOf(c['bom-ref'])}`; refMap.set(c['bom-ref'], r); c['bom-ref'] = r; }
+      for (const p of c.properties || []) if (p.name === 'fractalai:sha256_fingerprint') { p.name = 'fractalai:certificate_id'; p.value = hashOf(p.value); }
       certNames++;
     }
+  }
+  // Every reference to a renamed bom-ref (dependencies, compositions...) follows it.
+  if (refMap.size) {
+    const fix = (n) => {
+      if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) { if (typeof n[i] === 'string' && refMap.has(n[i])) n[i] = refMap.get(n[i]); else fix(n[i]); } return; }
+      if (!n || typeof n !== 'object') return;
+      for (const k of Object.keys(n)) { if (typeof n[k] === 'string' && refMap.has(n[k])) n[k] = refMap.get(n[k]); else fix(n[k]); }
+    };
+    fix(copy);
   }
   const meta = (copy.metadata ||= {}).properties ||= [];
   // The coverage notes name excluded data documents: rebuilt from counts only.
@@ -1574,26 +1619,44 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
       ? 'Coverage notes withheld from this copy; the local CBOM lists them.'
       : (coverage.length ? coverage.join('; ') : 'No cap was hit: every matching file under the scanned path was read.');
   }
-  // Last line of defence: any other string that still contains a scanned path, a file name or a
-  // certificate name component is withheld whole, wherever it sits in the document.
+  // Last line of defence: any other string that still contains a scanned path, a file name, a certificate
+  // name component or fingerprint, as a whole token, is withheld whole. Values the tool composes from its
+  // own tables are skipped (red team round 7, R7-3: a file `a.js` blanked the CycloneDX `$schema`).
   const needles = [...new Set(sensitive.map(String).filter((x) => x.length >= 4))];
-  const walk = (node) => {
-    if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) { if (typeof node[i] === 'string') { if (needles.some((n) => node[i].includes(n))) { node[i] = '[withheld]'; withheld++; } } else walk(node[i]); } return; }
+  const bounded = (hay, n) => {
+    for (let i = hay.indexOf(n); i !== -1; i = hay.indexOf(n, i + 1)) {
+      const pre = i === 0 ? '' : hay[i - 1]; const post = hay[i + n.length] || '';
+      if (!/[A-Za-z0-9_.-]/.test(pre) && !/[A-Za-z0-9_-]/.test(post)) return true;
+    }
+    return false;
+  };
+  const leaks = (v) => needles.some((n) => bounded(v, n));
+  const TOP_FIXED = new Set(['$schema', 'bomFormat', 'specVersion', 'serialNumber', 'version']);
+  const walk = (node, ctx) => {
+    if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) { if (typeof node[i] === 'string') { if (leaks(node[i])) { node[i] = '[withheld]'; withheld++; } } else walk(node[i], ctx); } return; }
     if (!node || typeof node !== 'object') return;
+    if (typeof node.name === 'string' && 'value' in node && isGeneratedProp(node.name)) return;
+    const isAsset = ctx === 'component' && !(node.cryptoProperties && node.cryptoProperties.assetType === 'certificate');
     for (const k of Object.keys(node)) {
-      if (typeof node[k] === 'string') { if (needles.some((n) => node[k].includes(n))) { node[k] = '[withheld]'; withheld++; } } else walk(node[k]);
+      if (ctx === 'top' && TOP_FIXED.has(k)) continue;
+      if (ctx === 'metadata' && (k === 'timestamp' || k === 'tools')) continue;
+      // An algorithm component's name, reference and crypto properties come from the detection table.
+      if (isAsset && (k === 'name' || k === 'bom-ref' || k === 'type' || k === 'cryptoProperties')) continue;
+      if (typeof node[k] === 'string') { if (leaks(node[k])) { node[k] = '[withheld]'; withheld++; } } else {
+        walk(node[k], ctx === 'top' && k === 'metadata' ? 'metadata' : ctx === 'top' && k === 'components' ? 'components' : ctx === 'components' ? 'component' : null);
+      }
     }
   };
-  if (needles.length) walk(copy);
+  if (needles.length) walk(copy, 'top');
   meta.push({
     name: 'fractalai:redaction',
-    value: `${removed} file:line location(s) were removed before transmission; ${certNames} certificate name(s) were replaced by a SHA-256 prefix; excluded-document names were left out of the coverage notes${withheld ? `; ${withheld} other value(s) that named a scanned file were withheld` : ''}. This document, not the local CBOM, is what the seal covers.`,
+    value: `${removed} file:line location(s) were removed before transmission; ${certNames} certificate(s) are identified only by hashes keyed with a random salt that was not sent (name, subject, issuer, reference, fingerprint), validity to the day; excluded-document names were left out of the coverage notes${withheld ? `; ${withheld} other value(s) that named a scanned file were withheld` : ''}. This document, not the local CBOM, is what the seal covers.`,
   });
   return { doc: copy, removed, certNames, withheld };
 }
 
 /** Every string of the scanned repository that must not leave the runner: relative paths and file names
- *  of the scanned tree, and certificate subject/issuer names and their components. Over-matching only
+ *  of the scanned tree, certificate subject/issuer names, their components and fingerprints. Over-matching only
  *  withholds a value of the transmitted copy; under-matching would send a name. */
 function sensitiveStrings() {
   const out = new Set();
@@ -1610,6 +1673,7 @@ function sensitiveStrings() {
         for (const r of CERTS.mod.rdns(dn)) { out.add(r); const eq = r.indexOf('='); if (eq > 0) out.add(r.slice(eq + 1)); }
       }
       out.add(CERTS.mod.shortName(e.info));
+      out.add(e.info.fingerprint256);
     }
   }
   return [...out];
@@ -1622,7 +1686,7 @@ if (SEAL) {
   const { doc: toSend, removed, certNames } = redactForTransmission(cbom, { coverage: coverageNotesForTransmission, sensitive: sensitiveStrings() });
   const body = JSON.stringify({ cbom: toSend });
   console.log(dim(`  seal: true — sending a redacted inventory to ${API} (${body.length} bytes).`));
-  console.log(dim(`  ${removed} file:line location(s) withheld, ${certNames} certificate name(s) sent only as a hash, excluded-document names left out. No file contents, no snippets, no paths leave this runner.`));
+  console.log(dim(`  ${removed} file:line location(s) withheld, ${certNames} certificate(s) sent only as salted hashes, excluded-document names left out. No file contents, no snippets, no paths leave this runner.`));
   if (API_OVERRIDDEN) console.log(dim('  NOTE: the destination was overridden by FRACTALAI_BASE_URL.'));
   try {
     const r = await fetch(`${API}/api/x402/seal-cbom`, {
@@ -1716,8 +1780,8 @@ if (sum) {
     ...(baselineReport ? ['', '### Against the baseline', '',
       ...(baselineReport.worse.length || baselineReport.better.length
         ? ['| Algorithm | Baseline | Now | Change |', '|---|---:|---:|---|',
-           ...baselineReport.worse.map((w) => `| ${w.name} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`),
-           ...baselineReport.better.map((b) => `| ${b.name} | ${b.from} | ${b.to} | −${b.from - b.to} |`)]
+           ...baselineReport.worse.map((w) => `| ${mdCell(w.name)} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`),
+           ...baselineReport.better.map((b) => `| ${mdCell(b.name)} | ${b.from} | ${b.to} | −${b.from - b.to} |`)]
         : ['No change in any algorithm family.'])] : []),
     ...[...review.values()].filter((e) => e.code > 0).flatMap((e) => ['', `**Under review (advisory, not counted):** ${e.name}, ${e.code} occurrence(s). ${e.def.advisory.en}`]),
     ...(totalAside ? ['', `${totalAside} further mentions in comments, documentation, test material or in lines that forbid the algorithm. Listed in the CBOM, not counted here.`] : []),
@@ -1748,7 +1812,7 @@ if (FAIL_ON_INCREASE && baselineReport && baselineReport.worse.length) {
   console.log(red(`  fail-on-increase: ${baselineReport.worse.length} algorithm family(ies) went UP against the baseline.`));
   console.log(dim('  Nothing here asks you to fix the existing inventory. It asks you not to add to it.'));
   if (process.env.GITHUB_ACTIONS) {
-    console.log(`::error title=Quantum-vulnerable cryptography increased::${baselineReport.worse.map((w) => `${w.name} ${w.from} to ${w.to}`).join('; ')}`);
+    console.log(`::error title=Quantum-vulnerable cryptography increased::${baselineReport.worse.map((w) => `${clean(w.name)} ${w.from} to ${w.to}`).join('; ')}`);
   }
   process.exit(1);
 }
