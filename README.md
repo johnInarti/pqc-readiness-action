@@ -488,6 +488,9 @@ inflate every number with findings that are our own report — and that is not o
 artefact: anyone who commits their CBOM, which is exactly what we recommend, would poison every
 later scan. This action's own outputs are excluded by path, and any CycloneDX, SARIF or baseline
 document is excluded **by content**, under any filename. The exclusion is reported, not silent.
+"By content" means a `.json` or `.sarif` file that parses and whose top-level keys are exactly those
+of the document type (CycloneDX, SARIF 2.1.0, or this action's baseline, profiles, calendar and
+advisory map); a dependency manifest such as `package.json` is never excluded, whatever it contains.
 
 ## Optional: a signed inventory — preview, not yet usable
 
@@ -508,11 +511,17 @@ The honest state of it:
   changes nothing about the scan, which already ran and already wrote your CBOM.
 
 **What would leave your runner, precisely.** Not the CBOM you have on disk. Every
-`fractalai:location` property is stripped first, so no `path/to/file.ts:LINE` from your
-repository crosses the wire. What would be sent is the algorithm families, their occurrence
-counts, and the file count. No file contents, no code snippets, no secret values, no repository
-or organisation name, no identifier of you or your runner. The exact redacted document is
-written next to the CBOM so you can read, diff and keep what was sent.
+`fractalai:location` property, every `evidence.occurrences` entry and every certificate location
+context is stripped first, so no `path/to/file.ts:LINE` from your repository crosses the wire. The
+coverage notes are rebuilt from counts only (the names of excluded data documents stay on disk), and
+a certificate's subject, issuer and name are sent only as `sha256:` plus the first 16 hex digits of
+their SHA-256 (a short hash of a guessable name can be confirmed by someone who guesses it; it is not
+encryption). As a last check, any other value that still contains a scanned path, file name or
+certificate name component is replaced by `[withheld]`. What would be sent is the algorithm
+families, their occurrence counts, and the file count. No file contents, no code snippets, no secret
+values, no repository or organisation name, no identifier of you or your runner. When a seal is
+returned, the exact redacted document is written next to the CBOM so you can read, diff and keep
+what was sent.
 
 If your repository paths are confidential, that is already handled, and with the default
 `seal: false` the process opens **zero** network connections of any kind.

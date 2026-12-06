@@ -177,7 +177,10 @@ const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 // Una ubicación dentro de un code span del informe Markdown: un nombre de archivo con «`» cerraba el span y
 // dejaba HTML, enlaces, menciones o encabezados en report.md (red team ronda 3, F5). Sin controles, sin
 // backtick y con la barra vertical escapada, el nombre se queda dentro del span.
-const mdLoc = (file, line) => `\`${clean(file).replace(/`/g, "'").replace(/\|/g, '\\|')}:${line}\``;
+// Lo mismo para cualquier nombre de archivo que llegue a Markdown (report.md, resumen del paso, comentario
+// del PR): dentro de un code span, `<img>`, `[x](y)`, `<!--` y `@org` son texto, no HTML, enlaces ni menciones.
+const mdCode = (s) => `\`${clean(s).replace(/`/g, "'").replace(/\|/g, '\\|')}\``;
+const mdLoc = (file, line) => mdCode(`${file}:${line}`);
 
 /**
  * Urgencia, que NO es lo mismo que la fecha límite.
@@ -443,19 +446,42 @@ const IS_PROFILE_DOC = /"kind"\s*:\s*"pqc-readiness-scan national profile"/;
 /** El calendario y los mapas de avisos (v1.5.0): tambien citan textos oficiales. */
 const IS_CALENDAR_DOC = /"kind"\s*:\s*"pqc-readiness-scan (?:deprecation calendar|advisory map)"/;
 
-/** What data document a file IS, judged by its parsed structure, never by a substring. */
+/** What data document a file IS, judged by its parsed structure, never by a substring.
+ *  Red team round 6 (F4): two keys were enough to take ANY .json out of the scan, package.json included.
+ *  Now a manifest name is never a data document, every top-level key must belong to the document type
+ *  (exactly the keys this tool writes, or the keys the CycloneDX / SARIF specification defines), and the
+ *  shape each type needs is checked. */
 const excludedDocs = [];
+const keysWithin = (o, allowed) => Object.keys(o).every((k) => allowed.has(k));
+const isPlainObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+/** CycloneDX 1.6 top-level properties (bom-1.6.schema.json; earlier versions use a subset). */
+const CDX_KEYS = new Set(['$schema', 'bomFormat', 'specVersion', 'serialNumber', 'version', 'metadata', 'components', 'services',
+  'externalReferences', 'dependencies', 'compositions', 'properties', 'vulnerabilities', 'annotations', 'formulation',
+  'declarations', 'definitions', 'signature']);
+/** SARIF 2.1.0 sarifLog properties. */
+const SARIF_KEYS = new Set(['$schema', 'version', 'runs', 'inlineExternalProperties', 'properties']);
+/** The baseline this tool writes (same keys since v1.1.0). */
+const BASELINE_KEYS = new Set(['tool', 'version', 'created_at', 'note', 'counts', 'files_scanned', 'coverage_limits']);
+/** The national profiles (v1.4.0), the deprecation calendar and the advisory maps (v1.5.0) shipped with this tool. */
+const PROFILE_KEYS = new Set(['kind', 'id', 'name', 'country', 'authority', 'scope', 'disclaimer', 'sources', 'hybrid', 'targets', 'rules']);
+const CALENDAR_KEYS = new Set(['kind', 'compiled_on', 'maintenance', 'sources', 'classes', 'pending_revisions', 'rules']);
+const ADVISORY_KEYS = new Set(['kind', 'id', 'name', 'disclaimer', 'source', 'actions']);
 function dataDocKind(f, text) {
   if (!/\.(?:json|sarif)$/i.test(f)) return null;
+  if (MANIFEST_RE.test(path.basename(f))) return null;
   if (!IS_INVENTORY_DOC.test(text.slice(0, 4096)) && !IS_PROFILE_DOC.test(text.slice(0, 4096)) && !IS_CALENDAR_DOC.test(text.slice(0, 4096))) return null;
   let o;
   try { o = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return null; }
-  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-  if (o.bomFormat === 'CycloneDX' && typeof o.specVersion === 'string') return 'inventoryDoc';
-  if (Array.isArray(o.runs) && ((typeof o.$schema === 'string' && /sarif/i.test(o.$schema)) || o.version === '2.1.0')) return 'inventoryDoc';
-  if (o.tool === 'pqc-readiness-scan' && o.counts && typeof o.counts === 'object') return 'inventoryDoc';
-  if (o.kind === 'pqc-readiness-scan national profile') return 'profileDoc';
-  if (o.kind === 'pqc-readiness-scan deprecation calendar' || o.kind === 'pqc-readiness-scan advisory map') return 'calendarDoc';
+  if (!isPlainObject(o)) return null;
+  if (o.bomFormat === 'CycloneDX' && typeof o.specVersion === 'string' && keysWithin(o, CDX_KEYS)
+    && (o.components === undefined || Array.isArray(o.components)) && (o.metadata === undefined || isPlainObject(o.metadata))) return 'inventoryDoc';
+  if (Array.isArray(o.runs) && ((typeof o.$schema === 'string' && /sarif/i.test(o.$schema)) || o.version === '2.1.0') && keysWithin(o, SARIF_KEYS)
+    && o.runs.every((r) => isPlainObject(r) && isPlainObject(r.tool) && isPlainObject(r.tool.driver))) return 'inventoryDoc';
+  if (o.tool === 'pqc-readiness-scan' && isPlainObject(o.counts) && keysWithin(o, BASELINE_KEYS)
+    && Object.values(o.counts).every((v) => typeof v === 'number')) return 'inventoryDoc';
+  if (o.kind === 'pqc-readiness-scan national profile' && keysWithin(o, PROFILE_KEYS)) return 'profileDoc';
+  if (o.kind === 'pqc-readiness-scan deprecation calendar' && keysWithin(o, CALENDAR_KEYS)) return 'calendarDoc';
+  if (o.kind === 'pqc-readiness-scan advisory map' && keysWithin(o, ADVISORY_KEYS)) return 'calendarDoc';
   return null;
 }
 
@@ -515,6 +541,10 @@ const DEADLINE_MS = Number(process.env.PQC_TIMEOUT_MS || 180000);
  *    4. the decoded body is what that label holds: a DER SEQUENCE whose outer length is exactly the
  *       decoded length, `openssh-key-v1\0` for OpenSSH keys, or (encrypted legacy keys) ciphertext of
  *       at least 64 bytes in whole 8-byte blocks. */
+/** Files whose PEM bodies may be skipped: certificate and key files by extension, and OpenSSH private
+ *  key files recognised by name (KEYFILE_RE). Everything else is scanned whole, as in v1.5.0. */
+const PEM_SKIP_EXT = new Set(['.pem', '.crt', '.cer', '.csr', '.key', '.pub']);
+const PEM_SKIP_FILE = (base) => PEM_SKIP_EXT.has(path.extname(base).toLowerCase()) || /^id_(?:rsa|dsa|ecdsa|ed25519)$/.test(base);
 const PEM_LABELS = /^(?:CERTIFICATE|TRUSTED CERTIFICATE|X509 CRL|CERTIFICATE REQUEST|NEW CERTIFICATE REQUEST|PKCS7|CMS|(?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY|(?:RSA )?PUBLIC KEY|DH PARAMETERS|EC PARAMETERS|OPENSSH PRIVATE KEY)$/;
 function derWhole(bytes) {
   if (bytes.length < 2 || bytes[0] !== 0x30) return false;
@@ -699,12 +729,12 @@ for (const f of files) {
   // de texto tomaban por un uso de RSA o de Diffie-Hellman (~1 % de los certificados RSA-3072). Las
   // líneas de los marcadores se siguen escaneando (la regla de material de claves vive ahí). Solo se
   // salta un bloque cerrado, de base64 estricto y ancho fijo, que decodifica a DER: ver pemBodyRanges.
-  // En archivos que se EJECUTAN (shell, shebang, Makefile, Dockerfile, workflows) no se salta nada: un bloque
-  // PEM fabricado puede esconder ahí el nombre de un ejecutable (ronda 5 del red team). Se escanean enteros,
-  // como en v1.5.0; el coste es el falso positivo ocasional de un certificado pegado en un script.
-  const executable = /\.(?:sh|bash|zsh|ksh|fish|command)$/i.test(base) || /^(?:Makefile|GNUmakefile|Dockerfile|Containerfile)$/i.test(base)
-    || /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(rel) || /^\uFEFF?#!/.test(text);
-  const pemSkip = executable || !text.includes('-----BEGIN ') ? new Set() : pemBodyRanges(lines);
+  // Fail-closed (red team ronda 6, F2): el salto SOLO se aplica en archivos de certificado o de clave por
+  // extension (.pem .crt .cer .csr .key .pub) y en las claves privadas OpenSSH sin extension que el barrido
+  // reconoce por nombre (id_rsa, id_ecdsa...). Una lista de archivos «que se ejecutan» nunca esta completa
+  // (PowerShell, .gitlab-ci.yml, action.yml, tox.ini, os.system, execSync, Taskfile, Jenkins, compose...):
+  // cualquier otro archivo se escanea entero, como en v1.5.0, y un bloque PEM fabricado no esconde nada.
+  const pemSkip = !PEM_SKIP_FILE(base) || !text.includes('-----BEGIN ') ? new Set() : pemBodyRanges(lines);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (pemSkip.has(i)) continue;
@@ -860,7 +890,9 @@ if (skipped.ownOutput) deliberateNotes.push(`${skipped.ownOutput} of this scan's
 if (skipped.inventoryDoc) deliberateNotes.push(`${skipped.inventoryDoc} existing CBOM/SARIF inventory document(s) were excluded on purpose: their algorithm names are report metadata, not call sites`);
 if (skipped.profileDoc) deliberateNotes.push(`${skipped.profileDoc} national-profile data file(s) were excluded on purpose: they quote national guides, they are not call sites`);
 if (skipped.calendarDoc) deliberateNotes.push(`${skipped.calendarDoc} deprecation-calendar or advisory-map data file(s) were excluded on purpose: they quote official texts, they are not call sites`);
-if (excludedDocs.length) deliberateNotes.push(`excluded data document(s): ${excludedDocs.map((x) => clean(x)).join(', ')}${skipped.inventoryDoc + skipped.profileDoc + skipped.calendarDoc > excludedDocs.length ? ' …' : ''}`);
+// The only note that carries names of the scanned repository. Kept as one value so seal can leave it out.
+const excludedNamesNote = excludedDocs.length ? `excluded data document(s): ${excludedDocs.map(mdCode).join(', ')}${skipped.inventoryDoc + skipped.profileDoc + skipped.calendarDoc > excludedDocs.length ? ' …' : ''}` : null;
+if (excludedNamesNote) deliberateNotes.push(excludedNamesNote);
 if (skipped.deadline) truncationNotes.push(`the ${DEADLINE_MS}ms deadline was reached, so the scan is INCOMPLETE (raise PQC_TIMEOUT_MS)`);
 if (skipped.byteBudget) truncationNotes.push(`the ${MAX_TOTAL_BYTES}-byte total budget was reached, so the scan is INCOMPLETE`);
 if (skipped.unreadable) truncationNotes.push(`${skipped.unreadable} path(s) could not be read`);
@@ -868,6 +900,8 @@ if (skipped.skippedDirs.size) truncationNotes.push(`these directory names were s
 
 /** El documento lo cuenta TODO: quien reciba el archivo sin ver el log debe poder auditar ambas. */
 const coverageNotes = [...truncationNotes, ...deliberateNotes];
+/** What seal transmits as coverage: the same notes, counts only, without any file name (red team round 6, F1). */
+const coverageNotesForTransmission = coverageNotes.filter((n) => n !== excludedNamesNote);
 
 const cbom = {
   $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json',
@@ -1509,32 +1543,86 @@ console.log('');
  * exacta que se firmó. Sin ella, verificar el sello contra el CBOM local fallaría y el usuario
  * concluiría, con razón, que le mentimos.
  */
-function redactForTransmission(doc) {
+function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
   const copy = JSON.parse(JSON.stringify(doc));
-  let removed = 0;
+  let removed = 0; let certNames = 0; let withheld = 0;
+  const hashOf = (x) => `sha256:${crypto.createHash('sha256').update(String(x)).digest('hex').slice(0, 16)}`;
+  // Properties that hold file paths: per-location lists and the certificate location contexts.
+  const PATH_PROPS = new Set(['fractalai:location', 'fractalai:locations_context']);
   for (const c of copy.components || []) {
     const before = (c.properties || []).length;
-    if (c.properties) c.properties = c.properties.filter((p) => p.name !== 'fractalai:location');
+    if (c.properties) c.properties = c.properties.filter((p) => !PATH_PROPS.has(p.name));
     removed += before - ((c.properties || []).length);
     // evidence.occurrences carries file paths and lines too (red team v1.7 r1, F3): never transmitted.
     if (c.evidence && Array.isArray(c.evidence.occurrences)) { removed += c.evidence.occurrences.length; delete c.evidence.occurrences; }
     if (c.evidence && Object.keys(c.evidence).length === 0) delete c.evidence;
+    // A certificate's subject and issuer DNs (and the CN used as the component name) name hosts, people
+    // and organisations of the repository (red team round 6, F1): only a hash of each leaves the runner.
+    if (c.cryptoProperties && c.cryptoProperties.assetType === 'certificate') {
+      c.name = hashOf(c.name);
+      const cp = c.cryptoProperties.certificateProperties;
+      if (cp && cp.subjectName !== undefined) cp.subjectName = hashOf(cp.subjectName);
+      if (cp && cp.issuerName !== undefined) cp.issuerName = hashOf(cp.issuerName);
+      certNames++;
+    }
   }
-  (copy.metadata.properties ||= []).push({
+  const meta = (copy.metadata ||= {}).properties ||= [];
+  // The coverage notes name excluded data documents: rebuilt from counts only.
+  for (const p of meta) {
+    if (p.name !== 'fractalai:coverage_limits') continue;
+    p.value = coverage === null
+      ? 'Coverage notes withheld from this copy; the local CBOM lists them.'
+      : (coverage.length ? coverage.join('; ') : 'No cap was hit: every matching file under the scanned path was read.');
+  }
+  // Last line of defence: any other string that still contains a scanned path, a file name or a
+  // certificate name component is withheld whole, wherever it sits in the document.
+  const needles = [...new Set(sensitive.map(String).filter((x) => x.length >= 4))];
+  const walk = (node) => {
+    if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) { if (typeof node[i] === 'string') { if (needles.some((n) => node[i].includes(n))) { node[i] = '[withheld]'; withheld++; } } else walk(node[i]); } return; }
+    if (!node || typeof node !== 'object') return;
+    for (const k of Object.keys(node)) {
+      if (typeof node[k] === 'string') { if (needles.some((n) => node[k].includes(n))) { node[k] = '[withheld]'; withheld++; } } else walk(node[k]);
+    }
+  };
+  if (needles.length) walk(copy);
+  meta.push({
     name: 'fractalai:redaction',
-    value: `${removed} file:line location(s) were removed before transmission. This document, not the local CBOM, is what the seal covers.`,
+    value: `${removed} file:line location(s) were removed before transmission; ${certNames} certificate name(s) were replaced by a SHA-256 prefix; excluded-document names were left out of the coverage notes${withheld ? `; ${withheld} other value(s) that named a scanned file were withheld` : ''}. This document, not the local CBOM, is what the seal covers.`,
   });
-  return { doc: copy, removed };
+  return { doc: copy, removed, certNames, withheld };
+}
+
+/** Every string of the scanned repository that must not leave the runner: relative paths and file names
+ *  of the scanned tree, and certificate subject/issuer names and their components. Over-matching only
+ *  withholds a value of the transmitted copy; under-matching would send a name. */
+function sensitiveStrings() {
+  const out = new Set();
+  for (const f of files) {
+    const rel = (path.relative(ROOT, f) || path.basename(f)).split(path.sep).join('/');
+    out.add(rel); out.add(path.basename(f));
+  }
+  for (const n of excludedDocs) out.add(n);
+  if (CERTS) {
+    for (const e of CERTS.map.values()) {
+      for (const dn of [e.info.subject, e.info.issuer]) {
+        if (!dn) continue;
+        out.add(dn);
+        for (const r of CERTS.mod.rdns(dn)) { out.add(r); const eq = r.indexOf('='); if (eq > 0) out.add(r.slice(eq + 1)); }
+      }
+      out.add(CERTS.mod.shortName(e.info));
+    }
+  }
+  return [...out];
 }
 
 if (SEAL) {
   console.log(dim('  seal: true — PREVIEW. This Action carries no x402 payment client, so the'));
   console.log(dim('  endpoint will answer 402 Payment Required and no seal will be produced. What'));
   console.log(dim('  follows shows you the price and exactly what would be sent. Nothing else.'));
-  const { doc: toSend, removed } = redactForTransmission(cbom);
+  const { doc: toSend, removed, certNames } = redactForTransmission(cbom, { coverage: coverageNotesForTransmission, sensitive: sensitiveStrings() });
   const body = JSON.stringify({ cbom: toSend });
   console.log(dim(`  seal: true — sending a redacted inventory to ${API} (${body.length} bytes).`));
-  console.log(dim(`  ${removed} file:line location(s) withheld. No file contents, no snippets, no paths leave this runner.`));
+  console.log(dim(`  ${removed} file:line location(s) withheld, ${certNames} certificate name(s) sent only as a hash, excluded-document names left out. No file contents, no snippets, no paths leave this runner.`));
   if (API_OVERRIDDEN) console.log(dim('  NOTE: the destination was overridden by FRACTALAI_BASE_URL.'));
   try {
     const r = await fetch(`${API}/api/x402/seal-cbom`, {

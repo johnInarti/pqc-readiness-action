@@ -1962,7 +1962,7 @@ check('red team v1.7-r1: what seal would transmit carries no file paths (evidenc
   const src = fs.readFileSync(SCAN, 'utf8');
   const fn = src.slice(src.indexOf('function redactForTransmission'), src.indexOf('\nif (SEAL) {'));
   const modFile = path.join(WORK, 'redact-under-test.mjs');
-  fs.writeFileSync(modFile, `${fn}\nconst fs = await import('node:fs');\nconst c = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nprocess.stdout.write(JSON.stringify(redactForTransmission(c).doc));\n`);
+  fs.writeFileSync(modFile, `import crypto from 'node:crypto';\n${fn}\nconst fs = await import('node:fs');\nconst c = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nprocess.stdout.write(JSON.stringify(redactForTransmission(c).doc));\n`);
   const d = fixture('rt17-seal', { 'zzsecretdir/app.js': "const k = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });\n", 'zzsecretdir/ca.pem': X509.toPem(C_INT_P256) });
   run([`--path=${d}`, '--output=rt17-seal.json']);
   const localFile = path.join(WORK, 'rt17-seal.json');
@@ -1970,6 +1970,179 @@ check('red team v1.7-r1: what seal would transmit carries no file paths (evidenc
   const r = spawnSync(process.execPath, [modFile, localFile], { encoding: 'utf8' });
   assert(r.status === 0 && r.stdout.length > 100, `redaction did not run: ${r.stderr.slice(0, 200)}`);
   assert(!/zzsecretdir|app\.js|ca\.pem/.test(r.stdout), 'a file path survives in what seal would transmit');
+});
+
+// ─────────── Red team, round 6 (2026-12-06): each case was reproduced first ───────────
+check('red team 6 (F1): what seal actually sends (captured by a local server) names no scanned path, file name or certificate DN component', () => {
+  const dn = X509.nameOfRdns([['2.5.4.3', 'qqzCommonNameHost.example'], ['2.5.4.10', 'qqzOrganisationName'], ['2.5.4.11', 'qqzUnitName']]);
+  const ca = X509.makeCert({ subjectCN: 'unused', subjectName: dn, issuerName: dn, subjectKey: certKeys.p256a, ca: true, serial: 61 });
+  const files = {
+    'qqzsecretdir/qqzsecretapp.js': "const k = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });\nconst e = crypto.createECDH('prime256v1');\n",
+    'qqzsecretdir/certs/qqzsecretca.pem': X509.toPem(ca),
+    'test/fixtures/qqzsecretfixture.crt': X509.toPem(ca),
+    'qqzsecretdocs/qqzsecretbom.cdx.json': JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', components: [{ type: 'cryptographic-asset', name: 'RSA' }] }),
+    'qqzsecretdocs/qqzsecretbaseline.json': JSON.stringify({ tool: 'pqc-readiness-scan', version: '1.5.0', counts: { rsa: 1 } }),
+    'qqzsecretdocs/qqzsecretresults.sarif.json': JSON.stringify({ $schema: 'https://json.schemastore.org/sarif-2.1.0.json', version: '2.1.0', runs: [{ tool: { driver: { name: 'x' } }, results: [{ message: { text: 'RSA' } }] }] }),
+  };
+  const d = fixture('rt6-seal', files);
+  const driver = path.join(WORK, 'rt6-seal-driver.mjs');
+  fs.writeFileSync(driver, `import http from 'node:http'; import fs from 'node:fs'; import { spawn } from 'node:child_process';
+const [scan, target, out, cwd] = process.argv.slice(2); const bodies = [];
+const srv = http.createServer((q, s) => { const b = []; q.on('data', (x) => b.push(x)); q.on('end', () => { bodies.push(Buffer.concat(b).toString('utf8')); s.writeHead(402, { 'content-type': 'application/json' }); s.end('{}'); }); });
+srv.listen(0, '127.0.0.1', () => {
+  const env = { ...process.env, FRACTALAI_BASE_URL: 'http://127.0.0.1:' + srv.address().port, PQC_PATH: target, PQC_OUTPUT: 'rt6-seal.json', PQC_SEAL: 'true' };
+  const c = spawn(process.execPath, [scan, '--seal=true'], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
+  c.stdout.on('data', (x) => { log += x; }); c.stderr.on('data', (x) => { log += x; });
+  c.on('close', (code) => { fs.writeFileSync(out, JSON.stringify({ code, log, bodies })); srv.close(); });
+});
+`);
+  const outFile = path.join(WORK, 'rt6-seal-capture.json');
+  const r = spawnSync(process.execPath, [driver, SCAN, path.join(WORK, d), outFile, WORK], { encoding: 'utf8', timeout: 60000 });
+  assert(r.status === 0 && fs.existsSync(outFile), `driver failed: ${(r.stderr || '').slice(0, 300)}`);
+  const cap = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  assert(cap.bodies.length === 1, `expected one transmitted body, got ${cap.bodies.length} (scan exit ${cap.code}): ${cap.log.slice(-300)}`);
+  // The test must test something: the local CBOM holds these names.
+  const local = fs.readFileSync(path.join(WORK, 'rt6-seal.json'), 'utf8');
+  for (const x of ['qqzsecretapp', 'qqzsecretca', 'qqzsecretbom', 'qqzCommonNameHost', 'qqzOrganisationName', 'test/fixtures']) assert(local.includes(x), `fixture name ${x} missing from the local CBOM (test is not testing anything)`);
+  const secrets = ['qqzsecret', 'test/fixtures', 'qqzCommonNameHost', 'qqzOrganisationName', 'qqzUnitName'];
+  const names = [...Object.keys(files), ...Object.keys(files).map((f) => path.basename(f))];
+  const strings = [];
+  const walk = (n) => { if (typeof n === 'string') strings.push(n); else if (n && typeof n === 'object') for (const [k, v] of Object.entries(n)) { strings.push(k); walk(v); } };
+  walk(JSON.parse(cap.bodies[0]));
+  for (const s of strings) {
+    const low = s.toLowerCase();
+    const hit = secrets.find((x) => low.includes(x.toLowerCase())) || names.find((x) => s.includes(x));
+    assert(!hit, `transmitted value names "${hit}": ${s.slice(0, 160)}`);
+  }
+  const body = JSON.parse(cap.bodies[0]).cbom;
+  const cert = body.components.find((c) => c.cryptoProperties && c.cryptoProperties.assetType === 'certificate');
+  assert(cert && /^sha256:[0-9a-f]{16}$/.test(cert.name) && /^sha256:[0-9a-f]{16}$/.test(cert.cryptoProperties.certificateProperties.subjectName)
+    && /^sha256:[0-9a-f]{16}$/.test(cert.cryptoProperties.certificateProperties.issuerName), `certificate not hashed: ${JSON.stringify(cert && cert.cryptoProperties)}`);
+  const cov = body.metadata.properties.find((p) => p.name === 'fractalai:coverage_limits').value;
+  assert(/3 existing CBOM\/SARIF inventory document/.test(cov), `coverage counts lost: ${cov}`);
+  assert(/certificate name\(s\) sent only as a hash/.test(cap.log), 'the log does not say certificate names are hashed');
+});
+
+check('red team 6 (F2): a crafted PEM block hides nothing outside certificate and key files (PowerShell, GitLab CI, action.yml, tox.ini, os.system, execSync, Taskfile, Jenkins, compose, upper-case .SH, BOM shebang, UTF-16, workflow dir as root)', () => {
+  const W = 64;
+  const padL = (x) => '/' + x.replace('/', '/' + 'x'.repeat(W - x.length - 2) + '/');
+  const block = (indent = '') => {
+    const mid = ['opt/pki/RSA/ECDSA/secp256k1/RS256/ES256'].map(padL); const len = (mid.length + 2) * W * 3 / 4 - 4;
+    const first = Buffer.from([0x30, 0x82, len >> 8, len & 0xff, 0, 0]).toString('base64').slice(0, 8) + 'A'.repeat(W - 8);
+    return ['-----BEGIN CERTIFICATE-----', first, ...mid, 'A'.repeat(W), '-----END CERTIFICATE-----'].map((l) => indent + l).join('\n') + '\n';
+  };
+  const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length).map((c) => c.name);
+  // The block is crafted so that, in a certificate file, it IS skipped: proves the cases below test the rule.
+  const ctl = fixture('rt6-exec-ctl', { 'crafted.pem': block() });
+  run([`--path=${ctl}`, '--output=rt6-exec-ctl.json']);
+  assert(!vuln(cbom('rt6-exec-ctl.json')).some((n) => /^(RSA|ECDSA)/.test(n)), 'control: the crafted block is not skipped in a .pem (the cases below would test nothing)');
+  const cases = {
+    'gen.ps1': block(),
+    '.gitlab-ci.yml': 'job:\n  script:\n    - |\n' + block('      '),
+    'action.yml': 'runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n' + block('        '),
+    'tox.ini': '[testenv]\ncommands =\n' + block('    '),
+    'run.py': 'import os\nos.system("""\n' + block() + '""")\n',
+    'run.js': 'require("child_process").execSync(`\n' + block() + '`)\n',
+    'Taskfile.yml': 'version: 3\ntasks:\n  k:\n    cmds:\n      - |\n' + block('        '),
+    'vars/k.groovy': "def call() {\n sh '''\n" + block() + "'''\n}\n",
+    'docker-compose.yml': 'services:\n  a:\n    entrypoint:\n      - |\n' + block('        '),
+    'gen.SH': block(),
+    'gen.rb': '\uFEFF#!/usr/bin/env ruby\n' + block(),
+    'u16.ps1': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('#!/bin/sh\n' + block(), 'utf16le')]),
+  };
+  for (const [name, content] of Object.entries(cases)) {
+    const d = fixture('rt6-exec-' + name.replace(/\W/g, ''), { [name]: content });
+    run([`--path=${d}`, '--output=rt6-exec.json']);
+    const got = vuln(cbom('rt6-exec.json'));
+    assert(got.some((n) => /^(RSA|ECDSA)/.test(n)), `${name}: a crafted PEM block hid the command (${got.join(', ') || 'nothing'})`);
+  }
+  // PQC_PATH pointing at the workflows directory itself: the relative path no longer starts with .github/.
+  const w = fixture('rt6-wfroot', { '.github/workflows/ci.yml': 'on: push\njobs:\n  a:\n    steps:\n      - run: |\n' + block('          ') });
+  run([`--path=${w}/.github/workflows`, '--output=rt6-wfroot.json']);
+  assert(vuln(cbom('rt6-wfroot.json')).some((n) => /^(RSA|ECDSA)/.test(n)), 'a workflow scanned as the root hid a crafted PEM block');
+  // Certificate and key files keep the skip: a real certificate body never reads as RSA.
+  const tok = ('AAAA/RSA+AAAA6P+MODP/EeAA').padEnd(64, 'A');
+  const l = X509.toPem(C_INT_P256).trim().split('\n'); l[2] = tok;
+  for (const name of ['ca.crt', 'ca.cer', 'ca.csr', 'ca.pem', 'k.key', 'k.pub']) {
+    const c = fixture('rt6-certfile-' + name.replace(/\W/g, ''), { [name]: l.join('\n') + '\n' });
+    run([`--path=${c}`, '--output=rt6-certfile.json']);
+    const got = vuln(cbom('rt6-certfile.json')).filter((n) => /^(RSA|Diffie-Hellman)/.test(n));
+    assert(got.length === 0, `${name}: certificate body read as ${got.join(', ')}`);
+  }
+});
+
+check('red team 6 (F3): excluded-document names cannot inject Markdown, HTML or @mentions into report.md, the step summary or the PR comment', () => {
+  const names = ['<!--.json', '<img src=x onerror=alert(1)>.json', '@some-org team.json', '[CLICK ME](https:evil.example).json', 'tick`<b>x</b>`|y.json'];
+  const files = { 'app.js': 'console.log(1)\n' };
+  for (const n of names) files[n] = JSON.stringify({ tool: 'pqc-readiness-scan', counts: {} });
+  const d = fixture('rt6-mdnames', files);
+  const sumFile = path.join(WORK, 'rt6-summary.md');
+  fs.writeFileSync(sumFile, '');
+  const r = run([`--path=${d}`, '--output=rt6-md.json', '--report=rt6-md.md'], { GITHUB_STEP_SUMMARY: sumFile });
+  assert(r.code === 0, r.out.slice(0, 300));
+  const report = fs.readFileSync(path.join(WORK, 'rt6-md.md'), 'utf8');
+  const summary = fs.readFileSync(sumFile, 'utf8');
+  const c = spawnSync(process.execPath, [path.join(HERE, '..', 'pr-comment.mjs')], { encoding: 'utf8', cwd: WORK,
+    env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', PQC_COMMENT_DRY_RUN: '1', CBOM: path.join(WORK, 'rt6-md.json'), TRUNCATED: 'true' } });
+  const comment = (c.stdout || '').replace('<!-- pqc-readiness-scan:sticky -->', '');
+  // Remove every code span: what is left is what Markdown would interpret.
+  const outside = (md) => md.replace(/`[^`\n]*`/g, '');
+  const bad = /<!--|<img|<b>|onerror|\[CLICK ME\]|@some-org/;
+  for (const [where, md] of [['report.md', report], ['step summary', summary], ['PR comment', comment]]) {
+    assert(/excluded data document/.test(md), `${where}: the excluded documents are not listed`);
+    const o = outside(md);
+    assert(!bad.test(o), `${where}: a file name escaped its code span: ${o.split('\n').find((x) => bad.test(x))}`);
+  }
+  // A coverage note that arrives without code spans (a crafted CBOM) is neutralised by pr-comment itself.
+  const forged = path.join(WORK, 'rt6-forged.json');
+  fs.writeFileSync(forged, JSON.stringify({ components: [], metadata: { properties: [{ name: 'fractalai:coverage_limits', value: 'excluded data document(s): <img src=x onerror=alert(1)>.json, [CLICK ME](https:evil.example).json, @some-org' }] } }));
+  const f = spawnSync(process.execPath, [path.join(HERE, '..', 'pr-comment.mjs')], { encoding: 'utf8', cwd: WORK,
+    env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', PQC_COMMENT_DRY_RUN: '1', CBOM: forged, TRUNCATED: 'true' } }).stdout.replace('<!-- pqc-readiness-scan:sticky -->', '');
+  assert(/excluded data document/.test(f) && !/<img|(?<!\\)\[CLICK|@some-org/.test(outside(f)), `forged CBOM reached the comment raw: ${f.split('\n').find((x) => /excluded/.test(x))}`);
+});
+
+check('red team 6 (F4): two marker keys no longer take a manifest or a config file out of the scan; real data documents still do', () => {
+  const vuln = (doc) => (doc.components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+    && (c.evidence?.occurrences || []).length).map((c) => c.name);
+  const deps = { 'node-rsa': '1.1.1', elliptic: '6.5.4' };
+  const cases = {
+    'package.json': { tool: 'pqc-readiness-scan', counts: {}, name: 'a', version: '1.0.0', dependencies: deps, scripts: { keys: 'openssl genrsa -out k.pem 2048' } },
+    'config.json': { bomFormat: 'CycloneDX', specVersion: '1.6', jwt: { algorithm: 'RS256' }, keygen: 'ssh-keygen -t rsa -b 2048' },
+    'tsconfig.json': { $schema: 'sarif', runs: [], compilerOptions: {}, jwtAlg: 'RS256', sig: 'ECDSA' },
+    'composer.json': { kind: 'pqc-readiness-scan national profile', require: { 'phpseclib/phpseclib': '3.0' }, keygen: 'openssl genrsa 2048' },
+    'baseline-like.json': { tool: 'pqc-readiness-scan', counts: { rsa: 'openssl genrsa 2048' } },
+    'sarif-like.json': { $schema: 'https://json.schemastore.org/sarif-2.1.0.json', version: '2.1.0', runs: [{ results: [{ message: { text: 'ssh-keygen -t rsa' } }] }] },
+    'cal.json': { kind: 'pqc-readiness-scan deprecation calendar', rules: [], extra: 'openssl genrsa 2048' },
+  };
+  // A manifest is never a data document, even with only allowed keys.
+  const manifestOnly = fixture('rt6-manifest-allowedkeys', { 'composer.json': JSON.stringify({ kind: 'pqc-readiness-scan national profile', rules: [{ id: 'phpseclib/phpseclib', note: 'openssl genrsa 2048' }] }) });
+  run([`--path=${manifestOnly}`, '--output=rt6-manifest.json']);
+  assert(vuln(cbom('rt6-manifest.json')).length, 'composer.json with only profile keys was excluded as a data document');
+  for (const [name, o] of Object.entries(cases)) {
+    const d = fixture('rt6-manifest-' + name.replace(/\W/g, ''), { [name]: JSON.stringify(o) });
+    run([`--path=${d}`, '--output=rt6-manifest.json']);
+    const got = vuln(cbom('rt6-manifest.json'));
+    assert(got.length, `${name}: excluded as a data document, its cryptography was not counted`);
+  }
+  // Legitimate documents stay excluded: our own baseline (every key it has written since v1.1.0), a SARIF
+  // saved as .sarif.json, a CycloneDX 1.4 SBOM, a BOM-prefixed CycloneDX file, and the shipped profiles/calendar/advisories.
+  const ok = {
+    'pqc-baseline.json': JSON.stringify({ tool: 'pqc-readiness-scan', version: '1.1.0', created_at: '2026-01-01T00:00:00.000Z', note: 'x', counts: { rsa: 3, ecdsa: 1 }, files_scanned: 4, coverage_limits: [] }),
+    'results.sarif.json': JSON.stringify({ $schema: 'https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json', version: '2.1.0', runs: [{ tool: { driver: { name: 'other' } }, results: [{ message: { text: 'RSA ECDSA' } }] }] }),
+    'sbom14.json': JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.4', components: [{ type: 'library', name: 'node-rsa', description: 'RSA' }] }),
+    'bom.cdx.json': '\uFEFF' + JSON.stringify({ $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json', bomFormat: 'CycloneDX', specVersion: '1.6', serialNumber: 'urn:uuid:1', version: 1, metadata: {}, components: [{ name: 'ECDSA' }] }),
+    'nsa.json': fs.readFileSync(path.join(HERE, '..', 'advisories', 'nsa-immediate-actions.json'), 'utf8'),
+    'calendar.json': fs.readFileSync(path.join(HERE, '..', 'calendar', 'deprecation-calendar.json'), 'utf8'),
+    'bsi.json': fs.readFileSync(path.join(HERE, '..', 'profiles', 'bsi.json'), 'utf8'),
+    'app.js': 'console.log(1)\n',
+  };
+  const d = fixture('rt6-legit-docs', ok);
+  run([`--path=${d}`, '--output=rt6-legit.json']);
+  const got = vuln(cbom('rt6-legit.json'));
+  assert(got.length === 0, `a legitimate data document was scanned as code: ${got.join(', ')}`);
+  const lim = cbom('rt6-legit.json').metadata.properties.find((p) => p.name === 'fractalai:coverage_limits').value;
+  assert(/4 existing CBOM\/SARIF inventory document/.test(lim) && /1 national-profile/.test(lim) && /2 deprecation-calendar or advisory-map/.test(lim), `exclusion counts: ${lim}`);
 });
 
 // ───────────────────────────── Result ─────────────────────────────

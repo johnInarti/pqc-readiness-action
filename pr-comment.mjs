@@ -88,6 +88,16 @@ function familiesFromCbom() {
   }
 }
 
+/**
+ * The coverage notes can name files of the scanned repository, and a fork controls those names (red team
+ * round 6, F3). scan.mjs already writes each name inside a code span; here every code span is kept as is
+ * and, outside them, HTML, links, images and @mentions are neutralised, so a crafted CBOM cannot either.
+ */
+function safeLimits(s) {
+  return String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part
+    : part.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/([[\]\\])/g, '\\$1').replace(/@/g, '@\u200b').replace(/`/g, "'"))).join('');
+}
+
 const { vulnerable, resistant, review, limits, profiles, conflicts } = familiesFromCbom();
 const up = Number(INCREASED) || 0;
 const down = Number(DECREASED) || 0;
@@ -146,7 +156,7 @@ if (profiles.length) {
 }
 
 if (truncated) {
-  lines.push('', `> **This scan did not read everything.** ${limits} A clean result must not be read as clean.`);
+  lines.push('', `> **This scan did not read everything.** ${safeLimits(limits)} A clean result must not be read as clean.`);
 }
 
 lines.push(

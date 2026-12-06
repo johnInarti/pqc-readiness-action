@@ -5,7 +5,7 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
-## v1.6.0 (2026-12-05)
+## v1.6.0 (2026-12-06)
 
 ### Certificates with ECDSA P-256 CA keys (Chrome Root Program, 2026-12-03)
 
@@ -69,8 +69,16 @@ cipher blocks for a legacy encrypted key with the exact `Proc-Type: 4,ENCRYPTED`
 Marker and header lines are always scanned. Two earlier versions of this fix were caught by red-team
 passes before release: one trusted the base64 character set and let a dangling `BEGIN` hide
 `KEYTYPE=rsa`; the next skipped RFC 1421 header lines, which could carry `openssl genrsa` or
-`generateKeyPairSync("rsa")` past `fail-on-increase`. Those cases are tests. In files that are executed (shell scripts, shebang files, Makefile, Dockerfile, GitHub workflows)
-nothing is skipped, as in v1.5.0: a fifth pass showed a crafted block could otherwise hide a bare command path there.
+`generateKeyPairSync("rsa")` past `fail-on-increase`. Those cases are tests. The skip applies **only in
+certificate and key files**: `.pem`, `.crt`, `.cer`, `.csr`, `.key`, `.pub`, and OpenSSH private keys
+named `id_rsa`, `id_dsa`, `id_ecdsa` or `id_ed25519`. Every other file is scanned whole, as in v1.5.0.
+A fifth pass showed a crafted block could hide a bare command path in an executed file; the first answer,
+a list of executed files (shell, shebang, Makefile, Dockerfile, workflows), was shown incomplete by a
+sixth pass (PowerShell, `.gitlab-ci.yml`, `action.yml`, `tox.ini`, `os.system`, `execSync`, Taskfile,
+Jenkins Groovy, docker-compose, upper-case `.SH`, a BOM before the shebang, UTF-16, and a workflow
+directory given as the scan root), so the rule is now fail-closed by extension. What remains: a file
+with a certificate or key extension that is itself executed (`sh deploy.pem`) can still carry a
+crafted block; the command that runs it is in a scanned file.
 
 A third red-team pass also found: `pemBlocks` was quadratic on a file with many PEM markers and no
 newline (2 MB took 1.3 s, 4 MB 5.3 s; now about 16 ms); and a file name containing a backtick broke out
@@ -83,10 +91,29 @@ when its first 4 KB contained a CycloneDX/SARIF/profile/calendar marker string, 
 with `// "bomFormat": "CycloneDX"` hid its RSA and ECDH calls from `fail-on-increase`. A file is now
 excluded only if it is a `.json`/`.sarif` that parses and whose top-level structure really is a CBOM,
 SARIF log, baseline, national profile, calendar or advisory map; excluded files are named in the output.
+A sixth pass showed that two keys were still enough to exclude any `.json`, `package.json` included
+(`{"tool":"pqc-readiness-scan","counts":{}, ...dependencies}`). Now a manifest name (`package.json`,
+`composer.json`, ...) is never a data document, and every top-level key must belong to the type: the
+CycloneDX specification keys, the SARIF 2.1.0 `sarifLog` keys (with `tool.driver` in every run), the
+exact keys of the baseline this tool has written since v1.1.0 (with numeric counts), and the exact
+keys of the shipped profiles, calendar and advisory map. What remains: a config file that uses only
+those keys (for example a CycloneDX-shaped file whose `metadata` an application reads) is still
+treated as a CBOM.
+
+**Excluded-document names could inject Markdown (v1.6.0 before release):** the names were written raw
+into `report.md`, the job summary and, through the coverage notes, the pull-request comment, so a file
+named `<img src=x onerror=alert(1)>.json` or `@some-org team.json` became HTML or a mention. Each name
+is now a code span (backticks replaced, `|` escaped, control characters removed), and the PR comment
+neutralises HTML, links and mentions outside code spans on its own.
 
 **`seal: true` sent file paths (all versions up to v1.5.0):** the redacted copy kept
 `evidence.occurrences` (path and line of every finding) while the log said no paths leave the runner.
-They are now removed before transmission.
+They are now removed before transmission. A sixth pass found two more (v1.6.0 before release): the
+coverage notes named excluded data documents, and certificate subject and issuer names (and the CN used
+as the component name) were sent as is. The coverage notes are now rebuilt from counts only, certificate
+names are sent as a SHA-256 prefix, certificate location contexts are removed, and any other value that
+still contains a scanned path, file name or certificate name component is withheld. A test captures what
+is actually sent with a local server and checks every string in it.
 
 **Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
 byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the
