@@ -443,6 +443,22 @@ const IS_PROFILE_DOC = /"kind"\s*:\s*"pqc-readiness-scan national profile"/;
 /** El calendario y los mapas de avisos (v1.5.0): tambien citan textos oficiales. */
 const IS_CALENDAR_DOC = /"kind"\s*:\s*"pqc-readiness-scan (?:deprecation calendar|advisory map)"/;
 
+/** What data document a file IS, judged by its parsed structure, never by a substring. */
+const excludedDocs = [];
+function dataDocKind(f, text) {
+  if (!/\.(?:json|sarif)$/i.test(f)) return null;
+  if (!IS_INVENTORY_DOC.test(text.slice(0, 4096)) && !IS_PROFILE_DOC.test(text.slice(0, 4096)) && !IS_CALENDAR_DOC.test(text.slice(0, 4096))) return null;
+  let o;
+  try { o = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  if (o.bomFormat === 'CycloneDX' && typeof o.specVersion === 'string') return 'inventoryDoc';
+  if (Array.isArray(o.runs) && ((typeof o.$schema === 'string' && /sarif/i.test(o.$schema)) || o.version === '2.1.0')) return 'inventoryDoc';
+  if (o.tool === 'pqc-readiness-scan' && o.counts && typeof o.counts === 'object') return 'inventoryDoc';
+  if (o.kind === 'pqc-readiness-scan national profile') return 'profileDoc';
+  if (o.kind === 'pqc-readiness-scan deprecation calendar' || o.kind === 'pqc-readiness-scan advisory map') return 'calendarDoc';
+  return null;
+}
+
 function walk(dir, acc = [], depth = 0) {
   if (acc.length >= MAX_FILES) { skipped.fileCap = true; return acc; }
   if (depth > MAX_DEPTH) { skipped.depthCap++; return acc; }
@@ -644,9 +660,12 @@ for (const f of files) {
 
   // Un inventario ajeno tambien es un inventario: si el archivo ES un CBOM o un SARIF, sus
   // menciones de algoritmos son metadatos de un informe, no sitios donde se ejecute criptografia.
-  if (IS_INVENTORY_DOC.test(text.slice(0, 4096))) { skipped.inventoryDoc++; continue; }
-  if (IS_PROFILE_DOC.test(text.slice(0, 4096))) { skipped.profileDoc++; continue; }
-  if (IS_CALENDAR_DOC.test(text.slice(0, 4096))) { skipped.calendarDoc++; continue; }
+  // Red team (v1.7 ronda 1): reconocer el documento solo por un texto en los primeros 4 KB dejaba que un
+  // `.js` con `// "bomFormat": "CycloneDX"` en la primera linea saliera del barrido entero y su codigo
+  // vulnerable no contara para la puerta. Ahora hace falta un `.json`/`.sarif` que PARSEE y cuya
+  // estructura de primer nivel sea de verdad ese documento.
+  const docKind = dataDocKind(f, text);
+  if (docKind) { skipped[docKind]++; if (excludedDocs.length < 20) excludedDocs.push(path.relative(ROOT, f).split(path.sep).join('/')); continue; }
 
   // Separadores POSIX siempre. Un CBOM se archiva, se difunde y se compara; con los separadores
   // nativos de Windows el mismo repositorio produciría dos documentos distintos.
@@ -841,6 +860,7 @@ if (skipped.ownOutput) deliberateNotes.push(`${skipped.ownOutput} of this scan's
 if (skipped.inventoryDoc) deliberateNotes.push(`${skipped.inventoryDoc} existing CBOM/SARIF inventory document(s) were excluded on purpose: their algorithm names are report metadata, not call sites`);
 if (skipped.profileDoc) deliberateNotes.push(`${skipped.profileDoc} national-profile data file(s) were excluded on purpose: they quote national guides, they are not call sites`);
 if (skipped.calendarDoc) deliberateNotes.push(`${skipped.calendarDoc} deprecation-calendar or advisory-map data file(s) were excluded on purpose: they quote official texts, they are not call sites`);
+if (excludedDocs.length) deliberateNotes.push(`excluded data document(s): ${excludedDocs.map((x) => clean(x)).join(', ')}${skipped.inventoryDoc + skipped.profileDoc + skipped.calendarDoc > excludedDocs.length ? ' …' : ''}`);
 if (skipped.deadline) truncationNotes.push(`the ${DEADLINE_MS}ms deadline was reached, so the scan is INCOMPLETE (raise PQC_TIMEOUT_MS)`);
 if (skipped.byteBudget) truncationNotes.push(`the ${MAX_TOTAL_BYTES}-byte total budget was reached, so the scan is INCOMPLETE`);
 if (skipped.unreadable) truncationNotes.push(`${skipped.unreadable} path(s) could not be read`);
@@ -1496,6 +1516,9 @@ function redactForTransmission(doc) {
     const before = (c.properties || []).length;
     if (c.properties) c.properties = c.properties.filter((p) => p.name !== 'fractalai:location');
     removed += before - ((c.properties || []).length);
+    // evidence.occurrences carries file paths and lines too (red team v1.7 r1, F3): never transmitted.
+    if (c.evidence && Array.isArray(c.evidence.occurrences)) { removed += c.evidence.occurrences.length; delete c.evidence.occurrences; }
+    if (c.evidence && Object.keys(c.evidence).length === 0) delete c.evidence;
   }
   (copy.metadata.properties ||= []).push({
     name: 'fractalai:redaction',

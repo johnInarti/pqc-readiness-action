@@ -78,6 +78,16 @@ of its code span in `report.md`, letting it inject HTML, links, mentions or a he
 locations are now cleaned and escaped like certificate names). `-----BEGIN TRUSTED CERTIFICATE-----`
 (OpenSSL `-trustout`) is still not parsed, as the README states.
 
+**Data documents can no longer hide code (all versions up to v1.5.0):** a file was taken out of the scan
+when its first 4 KB contained a CycloneDX/SARIF/profile/calendar marker string, so a `.js` file starting
+with `// "bomFormat": "CycloneDX"` hid its RSA and ECDH calls from `fail-on-increase`. A file is now
+excluded only if it is a `.json`/`.sarif` that parses and whose top-level structure really is a CBOM,
+SARIF log, baseline, national profile, calendar or advisory map; excluded files are named in the output.
+
+**`seal: true` sent file paths (all versions up to v1.5.0):** the redacted copy kept
+`evidence.occurrences` (path and line of every finding) while the log said no paths leave the runner.
+They are now removed before transmission.
+
 **Gate change (all versions):** with `fail-on-increase`, an incomplete scan (deadline, file cap or
 byte budget reached) now fails with exit 2 instead of passing. Before, one slow file could push the
 scan past its deadline and the gate passed on what it had read.

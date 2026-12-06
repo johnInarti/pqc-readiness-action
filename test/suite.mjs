@@ -1939,6 +1939,39 @@ check('red team 5: in files that are executed (shell, shebang, workflow) a craft
   }
 });
 
+check('red team v1.7-r1: a data-document marker in a code file does not take it out of the scan or the gate', () => {
+  const markers = ['// "bomFormat": "CycloneDX"', '// "kind": "pqc-readiness-scan national profile"', '// "kind": "pqc-readiness-scan advisory map"', '/* "tool": "pqc-readiness-scan" */'];
+  const code = "const k = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });\nconst e = crypto.createECDH('prime256v1');\n";
+  for (const [n, m] of markers.entries()) {
+    const d = fixture('rt17-marker-' + n, { 'signer.js': `${m}\n${code}`, 'fake.json': `${m}\n${code}` });
+    run([`--path=${d}`, '--output=rt17-marker.json']);
+    const got = (cbom('rt17-marker.json').components || []).filter((c) => c.cryptoProperties?.assetType !== 'certificate'
+      && (c.evidence?.occurrences || []).length && /^RSA/.test(c.name));
+    assert(got.length, `marker ${m} hid a code file from the scan`);
+  }
+  // A real CycloneDX document is still excluded (its algorithm names are report metadata), and named in the notes.
+  const real = JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', components: [{ name: 'RSA', type: 'cryptographic-asset' }] });
+  const d = fixture('rt17-real-cbom', { 'old.cdx.json': real, 'app.js': 'console.log(1)\n' });
+  const r = run([`--path=${d}`, '--output=rt17-real.json']);
+  const got = (cbom('rt17-real.json').components || []).filter((c) => (c.evidence?.occurrences || []).length && /^RSA/.test(c.name));
+  assert(got.length === 0, 'a real CycloneDX document was scanned as code');
+  assert(/old\.cdx\.json/.test(r.out), 'the excluded document is not named in the output');
+});
+
+check('red team v1.7-r1: what seal would transmit carries no file paths (evidence occurrences included)', () => {
+  const src = fs.readFileSync(SCAN, 'utf8');
+  const fn = src.slice(src.indexOf('function redactForTransmission'), src.indexOf('\nif (SEAL) {'));
+  const modFile = path.join(WORK, 'redact-under-test.mjs');
+  fs.writeFileSync(modFile, `${fn}\nconst fs = await import('node:fs');\nconst c = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));\nprocess.stdout.write(JSON.stringify(redactForTransmission(c).doc));\n`);
+  const d = fixture('rt17-seal', { 'zzsecretdir/app.js': "const k = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });\n", 'zzsecretdir/ca.pem': X509.toPem(C_INT_P256) });
+  run([`--path=${d}`, '--output=rt17-seal.json']);
+  const localFile = path.join(WORK, 'rt17-seal.json');
+  assert(/zzsecretdir/.test(fs.readFileSync(localFile, 'utf8')), 'fixture paths missing from the local CBOM (test is not testing anything)');
+  const r = spawnSync(process.execPath, [modFile, localFile], { encoding: 'utf8' });
+  assert(r.status === 0 && r.stdout.length > 100, `redaction did not run: ${r.stderr.slice(0, 200)}`);
+  assert(!/zzsecretdir|app\.js|ca\.pem/.test(r.stdout), 'a file path survives in what seal would transmit');
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');
