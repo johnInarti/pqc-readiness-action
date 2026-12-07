@@ -103,10 +103,15 @@ treated as a CBOM.
 **Excluded-document names could inject Markdown (v1.6.0 before release):** the names were written raw
 into `report.md`, the job summary and, through the coverage notes, the pull-request comment, so a file
 named `<img src=x onerror=alert(1)>.json` or `@some-org team.json` became HTML or a mention. Each name
-is now a code span (backticks replaced, `|` escaped, control characters removed). The PR comment does
-not rely on code spans (a seventh pass bypassed that with backtick runs of unequal length): in the
-coverage notes it escapes backslashes, brackets and angle brackets, replaces backticks and breaks every
-`@`.
+is now a code span in `report.md` and the job summary (backticks replaced, `|` escaped, control
+characters removed). The pull-request comment names no file at all: an eighth pass showed that escaping
+names for GitHub's renderer kept losing (`&#64;` decodes to @, `#2` and `owner/repo\#1` cross-reference
+issues even with a backslash, `www.` autolinks), and a fork can force the truncated-scan note that shows
+them with one file over 2 MB. The comment keeps the counts and says the names are in the written report.
+Whatever text still reaches it is escaped as defence in depth: `&` first, then backslash, backticks,
+angle brackets, brackets, `*`, `_`, `~`, and every `@`, `#`, `GH-`, SHA-like hex run, `www.` and `://`
+broken with a zero-width space (checked with GitHub's markdown API: no mention, reference, commit link,
+emphasis or link survives).
 
 **`seal: true` sent file paths (all versions up to v1.5.0):** the redacted copy kept
 `evidence.occurrences` (path and line of every finding) while the log said no paths leave the runner.
@@ -121,9 +126,12 @@ certificate SHA-256 fingerprint was still sent (in the component `bom-ref` and i
 the name hashes were unsalted, so `CN=db` was `sha256("db")`. In the transmitted copy only, the name,
 subject, issuer, `bom-ref` (and every reference to it) and fingerprint are now HMAC-SHA-256 values keyed
 with a random salt drawn on every run and never sent (the fingerprint property becomes
-`fractalai:certificate_id`), and the validity dates are cut to the day. The local CBOM is unchanged. The
+`fractalai:certificate_id`), and the validity dates are cut to the month. The local CBOM is unchanged. The
 last-line check now matches a path as a whole token and skips the values the tool composes from its own
-tables: a file named `a.js` had blanked the CycloneDX `$schema`.
+tables: a file named `a.js` had blanked the CycloneDX `$schema`. An eighth pass found that a certificate
+named `X.509` or `crypto` still blanked an algorithm component's name and `bom-ref` (leaving duplicate
+`bom-ref`s) because the walk did not recognise array elements as components; fixed, and the validity
+dates are now cut to the month.
 
 **Baseline keys could forge workflow commands (all versions up to v1.5.0):** the `counts` keys of the
 baseline, which comes from the branch under review, were printed raw in the log and the job summary, so

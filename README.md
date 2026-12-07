@@ -517,7 +517,7 @@ coverage notes are rebuilt from counts only (the names of excluded data document
 certificate's name, subject, issuer, reference and SHA-256 fingerprint are sent only as HMAC-SHA-256
 values keyed with a random salt that is drawn on every run and never sent, so they cannot be looked up
 in Certificate Transparency logs or guessed from a dictionary, and the same certificate hashes
-differently each time; its validity dates are sent to the day. As a last check, any other value that
+differently each time; its validity dates are sent to the month. As a last check, any other value that
 still contains a scanned path, file name, certificate name component or fingerprint as a whole token is
 replaced by `[withheld]`. What would be sent is the algorithm
 families, their occurrence counts, and the file count. No file contents, no code snippets, no secret

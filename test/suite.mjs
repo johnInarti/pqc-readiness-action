@@ -2032,7 +2032,7 @@ srv.listen(0, '127.0.0.1', () => {
   const cpS = cert && cert.cryptoProperties.certificateProperties;
   assert(cert && H.test(cert.name) && H.test(cpS.subjectName) && H.test(cpS.issuerName), `certificate not hashed: ${JSON.stringify(cert && cert.cryptoProperties)}`);
   assert(!/[0-9a-f]{64}/i.test(cap.bodies[0]) && !/sha256_fingerprint/.test(cap.bodies[0]), 'a 64-hex value or a fingerprint property was sent');
-  assert(/^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/.test(cpS.notValidAfter) && /^\d{4}-\d{2}-\d{2}T00:00:00\.000Z$/.test(cpS.notValidBefore), `validity not coarsened: ${cpS.notValidBefore} ${cpS.notValidAfter}`);
+  assert(/^\d{4}-\d{2}-01T00:00:00\.000Z$/.test(cpS.notValidAfter) && /^\d{4}-\d{2}-01T00:00:00\.000Z$/.test(cpS.notValidBefore), `validity not coarsened to the month: ${cpS.notValidBefore} ${cpS.notValidAfter}`);
   // An unsalted hash of a name is a dictionary lookup: the same certificate must hash differently next run.
   const plainHash = (x) => crypto.createHash('sha256').update(x).digest('hex').slice(0, 16);
   for (const x of ['qqzCommonNameHost.example', cert && JSON.parse(local).components.find((c) => c.cryptoProperties?.assetType === 'certificate').cryptoProperties.certificateProperties.subjectName]) {
@@ -2120,19 +2120,24 @@ check('red team 6 (F3): excluded-document names cannot inject Markdown, HTML or 
     const o = outside(md);
     assert(!bad.test(o), `${where}: a file name escaped its code span: ${o.split('\n').find((x) => bad.test(x))}`);
   }
-  // The PR comment does not rely on code spans at all (round 7, R7-4): no raw <, no unescaped [, no backtick, no live @mention.
-  // Remove escaped backslashes, then escaped brackets: any [ left would open a link.
-  const unescapedBracket = (t) => t.replace(/\\\\/g, '').replace(/\\[[\]]/g, '').includes('[');
-  const cl = comment.split('\n').filter((l) => /excluded data document/.test(l)).join('\n');
-  assert(cl && !/<|`|@some-org/.test(cl) && !unescapedBracket(cl),
-    `PR comment: ${comment.split('\n').find((l) => /excluded data document/.test(l))}`);
+  // The PR comment names no file at all (round 8, F1): the names note is replaced by a pointer to the report.
+  const cl = comment.split('\n').find((l) => /did not read everything/.test(l)) || '';
+  assert(/named in the written report/.test(cl) && !/onerror|img|CLICK|some-org|tick|excluded data document\(s\):/.test(cl), `PR comment: ${cl}`);
+  // Escaped backslashes and escaped characters removed, any [ # * _ ~ left is live Markdown.
+  const unescaped = (t) => /[[*_~]|#(?!\u200b)|GH-/i.test(t.replace(/\\\\/g, '').replace(/\\[[\]*_~]/g, ''));
   // A coverage note that arrives without code spans (a crafted CBOM) is neutralised by pr-comment itself.
   const forged = path.join(WORK, 'rt6-forged.json');
   fs.writeFileSync(forged, JSON.stringify({ components: [], metadata: { properties: [{ name: 'fractalai:coverage_limits', value: 'excluded data document(s): <img src=x onerror=alert(1)>.json, [CLICK ME](https:evil.example).json, @some-org, ``z`y``<img src=x> @octocat`, \\[x\\](y)' }] } }));
   const f = spawnSync(process.execPath, [path.join(HERE, '..', 'pr-comment.mjs')], { encoding: 'utf8', cwd: WORK,
     env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', PQC_COMMENT_DRY_RUN: '1', CBOM: forged, TRUNCATED: 'true' } }).stdout.replace('<!-- pqc-readiness-scan:sticky -->', '');
-  const fl = f.split('\n').filter((l) => /excluded data document/.test(l)).join('\n');
-  assert(fl && !/<|`|@some-org|@octocat/.test(fl) && !unescapedBracket(fl), `forged CBOM reached the comment raw: ${f.split('\n').find((x) => /excluded/.test(x))}`);
+  const fl = f.split('\n').find((l) => /did not read everything/.test(l)) || '';
+  assert(/named in the written report/.test(fl) && !/img|CLICK|some-org|octocat/.test(fl), `forged names note reached the comment: ${fl}`);
+  // A forged note WITHOUT the names prefix is still escaped (round 8, F1 defence in depth): & first, then markup.
+  fs.writeFileSync(forged, JSON.stringify({ components: [], metadata: { properties: [{ name: 'fractalai:coverage_limits', value: 'a <img src=x> [CLICK ME](https:evil.example) @some-org &#64;octocat &commat;github **b** #2 _i_ ~s~ www.evil-site.com https://e.example ``z`y`` octocat/Hello-World#1 GH-2 deadbeef42' }] } }));
+  const g = spawnSync(process.execPath, [path.join(HERE, '..', 'pr-comment.mjs')], { encoding: 'utf8', cwd: WORK,
+    env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', PQC_COMMENT_DRY_RUN: '1', CBOM: forged, TRUNCATED: 'true' } }).stdout;
+  const gl = (g.split('\n').find((l) => /did not read everything/.test(l)) || '').replace(/^> \*\*This scan did not read everything\.\*\* /, '').replace(/ A clean result must not be read as clean\.$/, '');
+  assert(gl && !/<|`|@some-org|@octocat|&#64;|&commat;|www\.|:\/\/|deadbeef42/.test(gl) && !unescaped(gl) && /&amp;#\u200b64;/.test(gl), `forged note not neutralised: ${gl}`);
 });
 
 check('red team 6 (F4): two marker keys no longer take a manifest or a config file out of the scan; real data documents still do', () => {
@@ -2218,6 +2223,63 @@ check('red team 7 (R7-3): the last-line walk withholds a scanned path as a token
   assert(out.$schema === doc.$schema && v('fractalai:scope') === doc.metadata.properties[0].value && v('fractalai:future_a') === 'the schema.json of this tool'
     && out.components[0].properties[0].value === 'Xa.jsY', `a value that does not name a scanned file was withheld: ${r.stdout.slice(0, 400)}`);
   assert(v('fractalai:future_b') === '[withheld]' && v('fractalai:future_c') === '[withheld]' && v('fractalai:future_d') === '[withheld]', `a scanned path was not withheld: ${r.stdout.slice(0, 600)}`);
+});
+
+check('red team 8 (F1): with a real truncation, the PR comment names no excluded document (entities, #refs, bold, www. autolinks from r8/inj)', () => {
+  const names = ['x &#64;octocat y.json', 'q **bold** &commat;github #2 z.json', 'z www.evil-site.com.json', 'octocat/Hello-World#1 x.json'];
+  const doc = JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.6', components: [{ type: 'cryptographic-asset', name: 'RSA' }] });
+  const files = { 'big.js': Buffer.alloc(3 * 1024 * 1024, 0x61) };
+  for (const n of names) files[n] = doc;
+  const d = fixture('rt8-inj', files);
+  const gho = path.join(WORK, 'rt8-gho'); fs.writeFileSync(gho, '');
+  const r = run([`--path=${d}`, '--output=rt8-inj.json', '--report=rt8-inj.md'], { GITHUB_OUTPUT: gho });
+  assert(r.code === 0 && /truncated=true/.test(fs.readFileSync(gho, 'utf8')), `the fixture did not force a truncated scan (exit ${r.code})`);
+  // The names are listed where they are code spans (the written report), so the test tests something.
+  const report = fs.readFileSync(path.join(WORK, 'rt8-inj.md'), 'utf8');
+  for (const n of names) assert(report.includes('`' + n + '`'), `report.md does not list ${n} as a code span`);
+  const c = spawnSync(process.execPath, [path.join(HERE, '..', 'pr-comment.mjs')], { encoding: 'utf8', cwd: WORK,
+    env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', PQC_COMMENT_DRY_RUN: '1', CBOM: path.join(WORK, 'rt8-inj.json'), TRUNCATED: 'true' } });
+  const body = (c.stdout || '').replace('<!-- pqc-readiness-scan:sticky -->', '');
+  const line = body.split('\n').find((l) => /did not read everything/.test(l)) || '';
+  assert(/over 2097152 bytes were skipped/.test(line) && /4 existing CBOM\/SARIF inventory document/.test(line) && /named in the written report/.test(line), `the truncation note lost its counts: ${line}`);
+  const others = body.split('\n').filter((l) => l !== line).join('\n');
+  assert(!/octocat|Hello-World|evil-site|bold|commat|&#64;|#[0-9]|\*\*b|www\./i.test(line) && !/octocat|evil-site|commat|&#64;/i.test(others), `an excluded file name reached the PR comment: ${line}`);
+});
+
+check('red team 8 (F2): certificates named "X.509" or "crypto" (O=fractalai) blank nothing of the tool in what seal sends; bom-refs stay unique, certificateFormat intact', () => {
+  const mk = (cn, serial) => X509.makeCert({ subjectCN: 'unused', subjectName: X509.nameOfRdns([['2.5.4.3', cn], ['2.5.4.10', 'fractalai']]),
+    issuerName: X509.nameOfRdns([['2.5.4.3', cn], ['2.5.4.10', 'fractalai']]), subjectKey: certKeys.p256b, ca: true, serial });
+  const d = fixture('rt8-seal-names', { 'c-X.509.pem': X509.toPem(mk('X.509', 81)), 'c-crypto.pem': X509.toPem(mk('crypto', 82)),
+    'k.pem': '-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n' });
+  const driver = path.join(WORK, 'rt8-seal-driver.mjs');
+  fs.writeFileSync(driver, `import http from 'node:http'; import fs from 'node:fs'; import { spawn } from 'node:child_process';
+const [scan, target, out, cwd] = process.argv.slice(2); const bodies = [];
+const srv = http.createServer((q, s) => { const b = []; q.on('data', (x) => b.push(x)); q.on('end', () => { bodies.push(Buffer.concat(b).toString('utf8')); s.writeHead(402, { 'content-type': 'application/json' }); s.end('{}'); }); });
+srv.listen(0, '127.0.0.1', () => {
+  const env = { ...process.env, FRACTALAI_BASE_URL: 'http://127.0.0.1:' + srv.address().port, PQC_PATH: target, PQC_OUTPUT: 'rt8-seal.json', PQC_SEAL: 'true' };
+  const c = spawn(process.execPath, [scan, '--seal=true'], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  c.on('close', (code) => { fs.writeFileSync(out, JSON.stringify({ code, bodies })); srv.close(); });
+});
+`);
+  const outFile = path.join(WORK, 'rt8-seal-capture.json');
+  const r = spawnSync(process.execPath, [driver, SCAN, path.join(WORK, d), outFile, WORK], { encoding: 'utf8', timeout: 60000 });
+  assert(r.status === 0 && fs.existsSync(outFile), `driver failed: ${(r.stderr || '').slice(0, 300)}`);
+  const cap = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  assert(cap.bodies.length === 1, `expected one body, got ${cap.bodies.length}`);
+  const sent = JSON.parse(cap.bodies[0]).cbom;
+  const local = cbom('rt8-seal.json');
+  assert(local.components.some((c) => /^X\.509 \/ SSH key material/.test(c.name)) && local.components.filter((c) => c.cryptoProperties?.assetType === 'certificate').length === 2,
+    'fixture did not produce the key-material component and two certificates (test is not testing anything)');
+  const refs = [];
+  const walk = (n) => { if (Array.isArray(n)) n.forEach(walk); else if (n && typeof n === 'object') { if (typeof n['bom-ref'] === 'string') refs.push(n['bom-ref']); Object.values(n).forEach(walk); } };
+  walk(sent);
+  assert(new Set(refs).size === refs.length, `duplicate bom-ref in what seal sends: ${refs.join(', ')}`);
+  const km = sent.components.find((c) => c['bom-ref'] === 'crypto/vulnerable/keymaterial');
+  assert(km && /^X\.509 \/ SSH key material/.test(km.name), `the algorithm component was blanked: ${JSON.stringify(km && { ref: km['bom-ref'], name: km.name })}`);
+  for (const c of sent.components.filter((x) => x.cryptoProperties?.assetType === 'certificate')) {
+    assert(c.cryptoProperties.certificateProperties.certificateFormat === 'X.509' && /^crypto\/certificate\/hmac-sha256:[0-9a-f]{16}$/.test(c['bom-ref']), `certificate component damaged: ${JSON.stringify(c).slice(0, 300)}`);
+  }
+  assert(!cap.bodies[0].includes('[withheld]'), `the tool's own values were withheld: ${(cap.bodies[0].match(/.{60}\[withheld\]/g) || []).join(' | ')}`);
 });
 
 // ───────────────────────────── Result ─────────────────────────────

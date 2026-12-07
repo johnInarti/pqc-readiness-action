@@ -1567,7 +1567,7 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
     'fractalai:calendar_earliest', 'fractalai:mentions_not_counted', 'fractalai:locations_truncated', 'fractalai:advisory',
     'fractalai:advisory_es', 'fractalai:advisory_sources', 'fractalai:counts_toward_findings', 'fractalai:certificate_role',
     'fractalai:public_key', 'fractalai:policy', 'fractalai:policy_source', 'fractalai:policy_read_on', 'fractalai:policy_enforcement',
-    'fractalai:cannot_know', 'fractalai:validity_unreadable']);
+    'fractalai:cannot_know', 'fractalai:validity_unreadable', 'fractalai:certificate_id']);
   const isGeneratedProp = (n) => GENERATED_PROPS.has(n) || n.startsWith('fractalai:profile:') || n.startsWith('fractalai:advisory_map:');
   const copy = JSON.parse(JSON.stringify(doc));
   let removed = 0; let certNames = 0; let withheld = 0;
@@ -1576,7 +1576,8 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
   // returns its subject, issuer and SANs. The same name hashes differently on every run.
   const salt = crypto.randomBytes(32);
   const hashOf = (x) => `hmac-sha256:${crypto.createHmac('sha256', salt).update(String(x)).digest('hex').slice(0, 16)}`;
-  const day = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}/.test(t) ? `${t.slice(0, 10)}T00:00:00.000Z` : undefined);
+  // Validity to the month (red team round 8, F3): an exact or per-day date narrows a certificate down in CT logs.
+  const day = (t) => (typeof t === 'string' && /^\d{4}-\d{2}/.test(t) ? `${t.slice(0, 7)}-01T00:00:00.000Z` : undefined);
   const refMap = new Map();
   // Properties that hold file paths: per-location lists and the certificate location contexts.
   const PATH_PROPS = new Set(['fractalai:location', 'fractalai:locations_context']);
@@ -1589,7 +1590,7 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
     if (c.evidence && Object.keys(c.evidence).length === 0) delete c.evidence;
     // A certificate's subject and issuer DNs (and the CN used as the component name) name hosts, people
     // and organisations of the repository (red team round 6, F1), and its fingerprint identifies it in
-    // public CT logs (round 7): only salted hashes leave the runner, and the validity only to the day.
+    // public CT logs (round 7): only salted hashes leave the runner, and the validity only to the month.
     if (c.cryptoProperties && c.cryptoProperties.assetType === 'certificate') {
       c.name = hashOf(c.name);
       const cp = c.cryptoProperties.certificateProperties;
@@ -1632,25 +1633,34 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
   };
   const leaks = (v) => needles.some((n) => bounded(v, n));
   const TOP_FIXED = new Set(['$schema', 'bomFormat', 'specVersion', 'serialNumber', 'version']);
+  // Fields of a certificate component whose values are the tool's own vocabulary or already reduced.
+  const CERT_FIXED = new Set(['type', 'bom-ref', 'assetType', 'certificateFormat', 'certificateExtension', 'notValidBefore', 'notValidAfter']);
   const walk = (node, ctx) => {
-    if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) { if (typeof node[i] === 'string') { if (leaks(node[i])) { node[i] = '[withheld]'; withheld++; } } else walk(node[i], ctx); } return; }
+    // Each element of the components array IS a component (red team round 8, F2: the array passed
+    // 'components' down, so an algorithm component was never recognised and a certificate named
+    // "X.509" or "crypto" blanked its name and bom-ref, leaving duplicate bom-refs).
+    if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) { if (typeof node[i] === 'string') { if (leaks(node[i])) { node[i] = '[withheld]'; withheld++; } } else walk(node[i], ctx === 'components' ? 'component' : ctx); } return; }
     if (!node || typeof node !== 'object') return;
-    if (typeof node.name === 'string' && 'value' in node && isGeneratedProp(node.name)) return;
-    const isAsset = ctx === 'component' && !(node.cryptoProperties && node.cryptoProperties.assetType === 'certificate');
+    const isProp = typeof node.name === 'string' && 'value' in node;
+    if (isProp && isGeneratedProp(node.name)) return;
+    const isCert = ctx === 'component' && !!(node.cryptoProperties && node.cryptoProperties.assetType === 'certificate');
+    const isAsset = ctx === 'component' && !isCert;
     for (const k of Object.keys(node)) {
       if (ctx === 'top' && TOP_FIXED.has(k)) continue;
+      if (isProp && k === 'name') continue;   // a property's name is the tool's own vocabulary; its value is walked
       if (ctx === 'metadata' && (k === 'timestamp' || k === 'tools')) continue;
       // An algorithm component's name, reference and crypto properties come from the detection table.
       if (isAsset && (k === 'name' || k === 'bom-ref' || k === 'type' || k === 'cryptoProperties')) continue;
+      if ((ctx === 'cert' || isCert) && CERT_FIXED.has(k)) continue;
       if (typeof node[k] === 'string') { if (leaks(node[k])) { node[k] = '[withheld]'; withheld++; } } else {
-        walk(node[k], ctx === 'top' && k === 'metadata' ? 'metadata' : ctx === 'top' && k === 'components' ? 'components' : ctx === 'components' ? 'component' : null);
+        walk(node[k], ctx === 'top' && k === 'metadata' ? 'metadata' : ctx === 'top' && k === 'components' ? 'components' : (isCert || ctx === 'cert') && k !== 'properties' ? 'cert' : null);
       }
     }
   };
   if (needles.length) walk(copy, 'top');
   meta.push({
     name: 'fractalai:redaction',
-    value: `${removed} file:line location(s) were removed before transmission; ${certNames} certificate(s) are identified only by hashes keyed with a random salt that was not sent (name, subject, issuer, reference, fingerprint), validity to the day; excluded-document names were left out of the coverage notes${withheld ? `; ${withheld} other value(s) that named a scanned file were withheld` : ''}. This document, not the local CBOM, is what the seal covers.`,
+    value: `${removed} file:line location(s) were removed before transmission; ${certNames} certificate(s) are identified only by hashes keyed with a random salt that was not sent (name, subject, issuer, reference, fingerprint), validity to the month; excluded-document names were left out of the coverage notes${withheld ? `; ${withheld} other value(s) that named a scanned file were withheld` : ''}. This document, not the local CBOM, is what the seal covers.`,
   });
   return { doc: copy, removed, certNames, withheld };
 }
