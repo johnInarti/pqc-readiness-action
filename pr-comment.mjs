@@ -88,6 +88,39 @@ function familiesFromCbom() {
   }
 }
 
+/**
+ * File names never reach the pull-request comment (red team round 8, F1). The coverage notes end with the
+ * names of the excluded data documents, and a fork controls those names: escaping them for Markdown kept
+ * losing to GitHub's renderer (entities like `&#64;` decode to @, `#2` cross-references an issue, `www.`
+ * autolinks). The comment keeps the counts and points to the report, where each name is a code span.
+ * scan.mjs always writes that note LAST, and every note before it is fixed text with counts.
+ */
+const NAMES_NOTE = 'excluded data document(s): ';
+function withoutNames(s) {
+  const t = String(s);
+  const i = t.indexOf(NAMES_NOTE);
+  if (i === -1) return t;
+  return `${t.slice(0, i).replace(/[;\s]+$/, '')}${i ? '; ' : ''}the excluded data documents are named in the written report and the job summary, not here.`;
+}
+/**
+ * Defence in depth for whatever text still reaches the comment: `&` first (so no entity can decode into a
+ * character the later steps escaped), then backslash, backticks, angle brackets, the inline-markup
+ * characters, and every @, #, GH-, SHA-like hex run, `www.` and `://` broken with a zero-width space so
+ * nothing mentions, cross-references or links.
+ */
+function safeLimits(s) {
+  return withoutNames(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/\\/g, '\\\\').replace(/`/g, "'").replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/([[\]*_~])/g, '\\$1').replace(/@/g, '@\u200b')
+    // A backslash does not stop GitHub's reference autolinker (`\#2` and `owner/repo\#1` still link, checked
+    // with the markdown API): # and GH- are broken with a zero-width space like @, and so is a hex run
+    // that could be read as a commit SHA.
+    .replace(/#/g, '#\u200b').replace(/\bGH-/gi, (m) => `${m.slice(0, 2)}\u200b-`)
+    .replace(/\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,}\b/gi, (m) => `${m.slice(0, 4)}\u200b${m.slice(4)}`)
+    .replace(/www\./gi, (m) => `${m.slice(0, 3)}\u200b.`).replace(/:\/\//g, ':\u200b//');
+}
+
 const { vulnerable, resistant, review, limits, profiles, conflicts } = familiesFromCbom();
 const up = Number(INCREASED) || 0;
 const down = Number(DECREASED) || 0;
@@ -146,7 +179,7 @@ if (profiles.length) {
 }
 
 if (truncated) {
-  lines.push('', `> **This scan did not read everything.** ${limits} A clean result must not be read as clean.`);
+  lines.push('', `> **This scan did not read everything.** ${safeLimits(limits)} A clean result must not be read as clean.`);
 }
 
 lines.push(

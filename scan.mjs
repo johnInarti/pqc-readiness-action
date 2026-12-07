@@ -101,7 +101,7 @@ if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.5.0';
+const TOOL_VERSION = '1.6.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -174,6 +174,16 @@ const OUT_LABEL = OUT_RAW;
  * permite falsificar colores, mover el cursor y tapar líneas reales del propio pase.
  */
 const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
+// Una ubicación dentro de un code span del informe Markdown: un nombre de archivo con «`» cerraba el span y
+// dejaba HTML, enlaces, menciones o encabezados en report.md (red team ronda 3, F5). Sin controles, sin
+// backtick y con la barra vertical escapada, el nombre se queda dentro del span.
+// Lo mismo para cualquier nombre de archivo que llegue a Markdown (report.md, resumen del paso, comentario
+// del PR): dentro de un code span, `<img>`, `[x](y)`, `<!--` y `@org` son texto, no HTML, enlaces ni menciones.
+const mdCode = (s) => `\`${clean(s).replace(/`/g, "'").replace(/\|/g, '\\|')}\``;
+const mdLoc = (file, line) => mdCode(`${file}:${line}`);
+// A table cell: Markdown-significant characters escaped, so a value can neither end the cell nor become
+// HTML, a link or a mention. Leaves the tool's own family names ("Diffie-Hellman (finite field)") unchanged.
+const mdCell = (s) => clean(s).replace(/[\\`|<>[\]@*_]/g, (c) => `\\${c}`);
 
 /**
  * Urgencia, que NO es lo mismo que la fecha límite.
@@ -362,6 +372,9 @@ const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '
   '.sbt', '.gradle', '.groovy', '.sql', '.gemspec', '.podspec',
   '.pem', '.crt', '.cer', '.csr', '.key', '.pub']);
 const DOC_EXT = new Set(['.md', '.rst', '.adoc', '.txt']);
+/** Certificados binarios (DER). `.der` solo se abre para intentar leerlo como X.509; `.cer` y `.crt`
+ *  ya se leian como texto (PEM) y ahora, si son binarios, tambien se intentan como DER. */
+const CERT_DER_EXT = new Set(['.der', '.cer', '.crt']);
 const SKIP_DIR = new Set(['node_modules', '.git', 'target', 'dist', 'build', 'vendor', '.next', '__pycache__',
   '.venv', 'venv', 'coverage', '.cache', 'out']);
 const TEST_PATH = /(^|\/)(?:tests?|__tests__|spec|fixtures?|testdata|test[-_]?vectors?)(\/|$)/i;
@@ -422,7 +435,7 @@ const MAX_LOCATIONS = 200;
  * apoyará en una cobertura que nunca existió.
  */
 const skipped = { fileCap: false, depthCap: 0, tooBig: 0, unreadable: 0, skippedDirs: new Set(),
-  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0 };
+  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, nonCertDer: 0, pemCap: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0 };
 
 /** Rutas que este propio pase escribe. Se saltan siempre, pase lo que pase. */
 const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OUT].filter(Boolean).map((x) => path.resolve(x)));
@@ -435,6 +448,45 @@ const IS_INVENTORY_DOC = /"bomFormat"\s*:\s*"CycloneDX"|sarif-schema-2\.1\.0|"\$
 const IS_PROFILE_DOC = /"kind"\s*:\s*"pqc-readiness-scan national profile"/;
 /** El calendario y los mapas de avisos (v1.5.0): tambien citan textos oficiales. */
 const IS_CALENDAR_DOC = /"kind"\s*:\s*"pqc-readiness-scan (?:deprecation calendar|advisory map)"/;
+
+/** What data document a file IS, judged by its parsed structure, never by a substring.
+ *  Red team round 6 (F4): two keys were enough to take ANY .json out of the scan, package.json included.
+ *  Now a manifest name is never a data document, every top-level key must belong to the document type
+ *  (exactly the keys this tool writes, or the keys the CycloneDX / SARIF specification defines), and the
+ *  shape each type needs is checked. */
+const excludedDocs = [];
+const keysWithin = (o, allowed) => Object.keys(o).every((k) => allowed.has(k));
+const isPlainObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+/** CycloneDX 1.6 top-level properties (bom-1.6.schema.json; earlier versions use a subset). */
+const CDX_KEYS = new Set(['$schema', 'bomFormat', 'specVersion', 'serialNumber', 'version', 'metadata', 'components', 'services',
+  'externalReferences', 'dependencies', 'compositions', 'properties', 'vulnerabilities', 'annotations', 'formulation',
+  'declarations', 'definitions', 'signature']);
+/** SARIF 2.1.0 sarifLog properties. */
+const SARIF_KEYS = new Set(['$schema', 'version', 'runs', 'inlineExternalProperties', 'properties']);
+/** The baseline this tool writes (same keys since v1.1.0). */
+const BASELINE_KEYS = new Set(['tool', 'version', 'created_at', 'note', 'counts', 'files_scanned', 'coverage_limits']);
+/** The national profiles (v1.4.0), the deprecation calendar and the advisory maps (v1.5.0) shipped with this tool. */
+const PROFILE_KEYS = new Set(['kind', 'id', 'name', 'country', 'authority', 'scope', 'disclaimer', 'sources', 'hybrid', 'targets', 'rules']);
+const CALENDAR_KEYS = new Set(['kind', 'compiled_on', 'maintenance', 'sources', 'classes', 'pending_revisions', 'rules']);
+const ADVISORY_KEYS = new Set(['kind', 'id', 'name', 'disclaimer', 'source', 'actions']);
+function dataDocKind(f, text) {
+  if (!/\.(?:json|sarif)$/i.test(f)) return null;
+  if (MANIFEST_RE.test(path.basename(f))) return null;
+  if (!IS_INVENTORY_DOC.test(text.slice(0, 4096)) && !IS_PROFILE_DOC.test(text.slice(0, 4096)) && !IS_CALENDAR_DOC.test(text.slice(0, 4096))) return null;
+  let o;
+  try { o = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return null; }
+  if (!isPlainObject(o)) return null;
+  if (o.bomFormat === 'CycloneDX' && typeof o.specVersion === 'string' && keysWithin(o, CDX_KEYS)
+    && (o.components === undefined || Array.isArray(o.components)) && (o.metadata === undefined || isPlainObject(o.metadata))) return 'inventoryDoc';
+  if (Array.isArray(o.runs) && ((typeof o.$schema === 'string' && /sarif/i.test(o.$schema)) || o.version === '2.1.0') && keysWithin(o, SARIF_KEYS)
+    && o.runs.every((r) => isPlainObject(r) && isPlainObject(r.tool) && isPlainObject(r.tool.driver))) return 'inventoryDoc';
+  if (o.tool === 'pqc-readiness-scan' && isPlainObject(o.counts) && keysWithin(o, BASELINE_KEYS)
+    && Object.values(o.counts).every((v) => typeof v === 'number')) return 'inventoryDoc';
+  if (o.kind === 'pqc-readiness-scan national profile' && keysWithin(o, PROFILE_KEYS)) return 'profileDoc';
+  if (o.kind === 'pqc-readiness-scan deprecation calendar' && keysWithin(o, CALENDAR_KEYS)) return 'calendarDoc';
+  if (o.kind === 'pqc-readiness-scan advisory map' && keysWithin(o, ADVISORY_KEYS)) return 'calendarDoc';
+  return null;
+}
 
 function walk(dir, acc = [], depth = 0) {
   if (acc.length >= MAX_FILES) { skipped.fileCap = true; return acc; }
@@ -450,7 +502,7 @@ function walk(dir, acc = [], depth = 0) {
       walk(p, acc, depth + 1);
     } else if (e.isFile()) {
       const ext = path.extname(e.name).toLowerCase();
-      if (MANIFEST_RE.test(e.name) || KEYFILE_RE.test(e.name) || CODE_EXT.has(ext) || DOC_EXT.has(ext)) acc.push(p);
+      if (MANIFEST_RE.test(e.name) || KEYFILE_RE.test(e.name) || CODE_EXT.has(ext) || DOC_EXT.has(ext) || CERT_DER_EXT.has(ext)) acc.push(p);
     }
     // Los enlaces simbólicos no son ni isDirectory() ni isFile(), así que caen aquí y se ignoran.
     // Es lo correcto: seguirlos permite bucles infinitos y salir del árbol que nos pidieron.
@@ -480,6 +532,74 @@ try {
 // un solo aviso. El plazo se puede subir con PQC_TIMEOUT_MS si alguien tiene un repo enorme.
 const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 const DEADLINE_MS = Number(process.env.PQC_TIMEOUT_MS || 180000);
+/** Lines to skip: the base64 body of a PEM block, only when it is unmistakably one. Red team rounds 3
+ *  and 4: a skip that trusted the character set, or RFC 1421 headers, let a PR hide `KEYTYPE=rsa`,
+ *  `openssl genrsa` or `generateKeyPairSync("rsa")` from fail-on-increase. All of these must hold, or
+ *  nothing is skipped, and header lines are NEVER skipped (they are always scanned):
+ *    1. the label is a known PEM type and the block is closed by `-----END <same label>-----`;
+ *    2. RFC 1421 headers only on `(RSA|EC|DSA) PRIVATE KEY`, right after BEGIN and exactly
+ *       `Proc-Type: 4,ENCRYPTED`, `DEK-Info: <cipher>,<hex IV>`, one blank line;
+ *    3. every body line is strict base64 (`=` only as final padding), all but the last of one width
+ *       between 48 and 76, the last no wider, and the body is at least 44 characters or 2 lines;
+ *    4. the decoded body is what that label holds: a DER SEQUENCE whose outer length is exactly the
+ *       decoded length, `openssh-key-v1\0` for OpenSSH keys, or (encrypted legacy keys) ciphertext of
+ *       at least 64 bytes in whole 8-byte blocks. */
+/** Files whose PEM bodies may be skipped: certificate and key files by extension, and OpenSSH private
+ *  key files recognised by name (KEYFILE_RE). Everything else is scanned whole, as in v1.5.0. */
+const PEM_SKIP_EXT = new Set(['.pem', '.crt', '.cer', '.csr', '.key', '.pub']);
+const PEM_SKIP_FILE = (base) => PEM_SKIP_EXT.has(path.extname(base).toLowerCase()) || /^id_(?:rsa|dsa|ecdsa|ed25519)$/.test(base);
+const PEM_LABELS = /^(?:CERTIFICATE|TRUSTED CERTIFICATE|X509 CRL|CERTIFICATE REQUEST|NEW CERTIFICATE REQUEST|PKCS7|CMS|(?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY|(?:RSA )?PUBLIC KEY|DH PARAMETERS|EC PARAMETERS|OPENSSH PRIVATE KEY)$/;
+function derWhole(bytes) {
+  if (bytes.length < 2 || bytes[0] !== 0x30) return false;
+  let len = bytes[1]; let hdr = 2;
+  if (len & 0x80) {
+    const n = len & 0x7f;
+    if (n < 1 || n > 4 || bytes.length < 2 + n) return false;
+    len = 0;
+    for (let k = 0; k < n; k++) len = len * 256 + bytes[2 + k];
+    hdr = 2 + n;
+  }
+  return hdr + len === bytes.length;
+}
+function pemBodyRanges(lines) {
+  const skip = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^-----BEGIN ([A-Z0-9 ]{1,64})-----$/.exec(lines[i].trim());
+    if (!m) continue;
+    const label = m[1];
+    const end = `-----END ${label}-----`;
+    let j = i + 1;
+    let encrypted = false;
+    if (/^(?:RSA|EC|DSA) PRIVATE KEY$/.test(label) && (lines[j] || '').trim() === 'Proc-Type: 4,ENCRYPTED') {
+      if (!/^DEK-Info: [A-Z0-9-]{3,32},[0-9A-F]{16,32}$/.test((lines[j + 1] || '').trim()) || (lines[j + 2] || '').trim() !== '') { i = j; continue; }
+      encrypted = true; j += 3;
+    }
+    const first = j; const b64 = []; let closed = false; let ok = true;
+    for (; j < lines.length; j++) {
+      const t = lines[j].trim();
+      if (t === end) { closed = true; break; }
+      if (!/^[A-Za-z0-9+/]{1,76}={0,2}$/.test(t)) { ok = false; break; }
+      b64.push(t);
+    }
+    if (closed && ok && b64.length && PEM_LABELS.test(label)) {
+      const w = b64[0].length;
+      const widthsOk = b64.length === 1 ? w <= 76 : (w >= 48 && w <= 76 && b64.slice(0, -1).every((x) => x.length === w) && b64[b64.length - 1].length <= w);
+      const body = b64.join('');
+      const sizeOk = body.length >= 44 || b64.length >= 2;
+      const padOk = body.length % 4 === 0 && b64.slice(0, -1).every((x) => !x.includes('='));
+      let contentOk = false;
+      if (widthsOk && sizeOk && padOk) {
+        const bytes = Buffer.from(body, 'base64');
+        if (encrypted) contentOk = bytes.length >= 64 && bytes.length % 8 === 0;
+        else if (label === 'OPENSSH PRIVATE KEY') contentOk = bytes.subarray(0, 15).toString('latin1') === 'openssh-key-v1\0';
+        else contentOk = derWhole(bytes);
+      }
+      if (contentOk) for (let k = first; k < j; k++) skip.add(k);
+    }
+    i = closed ? j : Math.max(i, j - 1);
+  }
+  return skip;
+}
 const startedAt = Date.now();
 let totalBytes = 0;
 
@@ -488,6 +608,44 @@ const found = new Map();      // id -> {def,name,why,hits:[],code,comment,test,n
 const resistant = new Map();  // id -> {def,name,count}
 const review = new Map();     // id -> {def,name,hits:[],code,comment,doc,test,negated,codeLines,truncated}
 const profileCounts = {};     // solo con perfiles: conjuntos de parametros post-cuanticos, en codigo
+/**
+ * Certificados X.509 del repositorio (politica del Chrome Root Program sobre claves P-256 de CA,
+ * 2026-12-03). El modulo se importa cuando un archivo PUEDE tener un certificado (un marcador PEM,
+ * o un binario con extension de certificado que empieza como DER); importarlo no cambia ninguna
+ * salida. CERTS solo nace cuando un bloque se lee como X.509, o cuando uno con forma de
+ * certificado no se puede leer: un repositorio sin certificados (o con solo una plantilla PEM en
+ * el codigo, o con solo claves .der) produce exactamente los mismos bytes que antes.
+ */
+let CERT_MOD = null;
+async function certModule() {
+  if (CERT_MOD) return CERT_MOD;
+  const mod = await import('./certificates.mjs');
+  const errs = mod.validatePolicy(mod.CHROME_P256_POLICY);
+  if (errs.length) { console.error(`  certificates: the Chrome P-256 policy failed validation: ${errs.join('; ')}`); process.exit(2); }
+  CERT_MOD = mod;
+  return mod;
+}
+let CERTS = null;             // { mod, map: fingerprint -> {info, role, format, locations}, stats }
+const certState = (mod) => (CERTS ||= { mod, map: new Map(), stats: { parsed: 0, distinct: 0, unparsed: 0 }, seen: new Map() });
+/** Un certificado malformado es «no se pudo leer», nunca un fallo del pase entero. */
+function recordCert(C, der, where) {
+  let info = null;
+  try {
+    // El mismo DER repetido (un bundle con mil copias) se analiza una vez: verificar la firma
+    // de cada copia costaba 18 s en un archivo de 2 MB.
+    const h = crypto.createHash('sha256').update(der).digest('hex');
+    if (C.seen.has(h)) info = C.seen.get(h);
+    else { info = C.mod.inspect(der); C.seen.set(h, info); }
+  } catch { info = null; }
+  if (!info) { C.stats.unparsed++; return false; }
+  C.stats.parsed++;
+  let role = null;
+  try { role = C.mod.classify(info); } catch { C.stats.parsed--; C.stats.unparsed++; return false; }
+  if (!C.map.has(info.fingerprint256)) { C.map.set(info.fingerprint256, { info, role, format: where.format, locations: [] }); C.stats.distinct++; }
+  const e = C.map.get(info.fingerprint256);
+  if (e.locations.length < MAX_LOCATIONS) e.locations.push({ file: where.file, line: where.line, context: where.context });
+  return true;
+}
 
 for (const f of files) {
   if (Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
@@ -508,6 +666,24 @@ for (const f of files) {
     // convierte en "c\0o\0n\0s\0t\0", así que ninguna expresión casa nunca: el peor de los
     // casos, porque la lectura TRIUNFA y entonces el informe afirma haber cubierto el archivo.
     const buf = fs.readFileSync(f);
+    // Un certificado DER es binario por definicion, pero no siempre lleva un byte NUL en sus
+    // primeros 8 KiB (un nombre largo lo empuja mas alla): con extension de certificado y forma
+    // de certificado X.509 se intenta como DER ANTES de decidir si es texto. Un .der que no tiene
+    // esa forma (una clave, una CRL) no es un certificado: no se cuenta ni como archivo leido,
+    // como antes de esta version, que ni siquiera abria los .der.
+    const ext0 = path.extname(f).toLowerCase();
+    if (CERT_DER_EXT.has(ext0) && buf[0] === 0x30) {
+      const mod = await certModule();
+      if (mod.looksLikeCertificate(buf)) {
+        const rel0 = (path.relative(ROOT, f) || path.basename(f)).split(path.sep).join('/');
+        recordCert(certState(mod), buf, { file: rel0, line: 1, format: 'der', context: TEST_PATH.test(rel0) ? 'test' : 'repo' });
+        totalBytes += buf.length;
+        continue;
+      }
+    }
+    // Un .der que en realidad es PEM (texto con un marcador «-----BEGIN ») no se descarta en
+    // silencio: sigue por el camino de texto como archivo de certificado.
+    if (ext0 === '.der' && !buf.includes('-----BEGIN ')) { skipped.nonCertDer++; continue; }
     if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) text = buf.toString('utf16le');
     else if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) { buf.swap16(); text = buf.toString('utf16le'); }
     else if (buf.subarray(0, 8192).includes(0)) { skipped.notUtf8++; continue; }
@@ -517,9 +693,12 @@ for (const f of files) {
 
   // Un inventario ajeno tambien es un inventario: si el archivo ES un CBOM o un SARIF, sus
   // menciones de algoritmos son metadatos de un informe, no sitios donde se ejecute criptografia.
-  if (IS_INVENTORY_DOC.test(text.slice(0, 4096))) { skipped.inventoryDoc++; continue; }
-  if (IS_PROFILE_DOC.test(text.slice(0, 4096))) { skipped.profileDoc++; continue; }
-  if (IS_CALENDAR_DOC.test(text.slice(0, 4096))) { skipped.calendarDoc++; continue; }
+  // Red team (v1.7 ronda 1): reconocer el documento solo por un texto en los primeros 4 KB dejaba que un
+  // `.js` con `// "bomFormat": "CycloneDX"` en la primera linea saliera del barrido entero y su codigo
+  // vulnerable no contara para la puerta. Ahora hace falta un `.json`/`.sarif` que PARSEE y cuya
+  // estructura de primer nivel sea de verdad ese documento.
+  const docKind = dataDocKind(f, text);
+  if (docKind) { skipped[docKind]++; if (excludedDocs.length < 20) excludedDocs.push(path.relative(ROOT, f).split(path.sep).join('/')); continue; }
 
   // Separadores POSIX siempre. Un CBOM se archiva, se difunde y se compara; con los separadores
   // nativos de Windows el mismo repositorio produciría dos documentos distintos.
@@ -531,8 +710,37 @@ for (const f of files) {
   const isTestPath = TEST_PATH.test(rel);
   const lines = text.split('\n');
 
+  if (text.includes('-----BEGIN CERTIFICATE-----')) {
+    const mod = await certModule();
+    const context = isDoc ? 'doc' : isTestPath ? 'test' : 'repo';
+    const certFile = CERT_DER_EXT.has(ext) || ext === '.pem';
+    // Lineal y con plazo: el plazo global se comprueba tambien DENTRO del archivo.
+    const r = mod.pemBlocks(text, { certFile, deadline: startedAt + DEADLINE_MS });
+    for (const b of r.blocks) {
+      if (!b.real) continue;   // plantilla o esbozo en codigo fuente: no es un certificado
+      if (b.der) recordCert(certState(mod), b.der, { file: rel, line: b.line, format: 'pem', context });
+      else certState(mod).stats.unparsed++;   // base64 invalido entre los marcadores: contado, no adivinado
+    }
+    if (r.dangling && certFile) certState(mod).stats.unparsed++;
+    if (r.capped) skipped.pemCap++;
+    // El plazo se mira tambien al volver: el ultimo bloque pudo consumirlo entero.
+    if (r.deadlineHit || Date.now() - startedAt > DEADLINE_MS) { skipped.deadline = true; break; }
+  }
+
+  // Cuerpo base64 de un bloque PEM («-----BEGIN X-----» … «-----END X-----»): no es código, y el base64
+  // aleatorio de un certificado o una clave contiene de vez en cuando «/RSA+» o «+MODP/», que las reglas
+  // de texto tomaban por un uso de RSA o de Diffie-Hellman (~1 % de los certificados RSA-3072). Las
+  // líneas de los marcadores se siguen escaneando (la regla de material de claves vive ahí). Solo se
+  // salta un bloque cerrado, de base64 estricto y ancho fijo, que decodifica a DER: ver pemBodyRanges.
+  // Fail-closed (red team ronda 6, F2): el salto SOLO se aplica en archivos de certificado o de clave por
+  // extension (.pem .crt .cer .csr .key .pub) y en las claves privadas OpenSSH sin extension que el barrido
+  // reconoce por nombre (id_rsa, id_ecdsa...). Una lista de archivos «que se ejecutan» nunca esta completa
+  // (PowerShell, .gitlab-ci.yml, action.yml, tox.ini, os.system, execSync, Taskfile, Jenkins, compose...):
+  // cualquier otro archivo se escanea entero, como en v1.5.0, y un bloque PEM fabricado no esconde nada.
+  const pemSkip = !PEM_SKIP_FILE(base) || !text.includes('-----BEGIN ') ? new Set() : pemBodyRanges(lines);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    if (pemSkip.has(i)) continue;
     // El tope anterior era de 1000 caracteres, y los bundles minificados y los lockfiles de una
     // sola línea son precisamente donde se esconde la criptografía de terceros: dos bundles con la
     // misma criptografía daban veredictos opuestos solo por la longitud de la línea.
@@ -620,6 +828,8 @@ if (CALENDAR) {
   for (const id of Object.keys(CALENDAR.mod.FAMILIES)) if (found.has(id) && codeOf(found.get(id)) > 0) detected[id] = codeOf(found.get(id));
   calendarEval = CALENDAR.mod.evaluate(CALENDAR.cal, detected, CALENDAR.mod.parseAsOf(CALENDAR_AS_OF_RAW, now));
 }
+/** Certificados con clave P-256: aviso, no hallazgo. null si el repositorio no tiene ninguno. */
+const certSum = CERTS ? CERTS.mod.summarize(CERTS.map, CERTS.stats) : null;
 /** Mapa de avisos: que evidencia de este escaneo existe, por identificador. */
 let advisoryEval = null;
 if (ADVISORIES) {
@@ -656,11 +866,15 @@ const assetBase = (def) => ({
   ...(def.oid ? { oid: def.oid } : {}),
 });
 
+/** Archivos leidos. Un .der que no es un certificado (una clave, una CRL) no cuenta: esta version
+ *  lo abre solo para mirar si es un certificado, y las anteriores ni lo abrian. */
+const filesScanned = files.length - skipped.nonCertDer;
 const truncationNotes = [];
 if (skipped.fileCap) truncationNotes.push(`the ${MAX_FILES}-file cap was reached, so the scan is INCOMPLETE`);
 if (skipped.depthCap) truncationNotes.push(`${skipped.depthCap} directory branch(es) deeper than ${MAX_DEPTH} levels were not entered`);
 if (skipped.tooBig) truncationNotes.push(`${skipped.tooBig} file(s) over ${MAX_BYTES} bytes were skipped`);
 if (skipped.longLines) truncationNotes.push(`${skipped.longLines} line(s) over ${MAX_LINE} characters were not matched`);
+if (skipped.pemCap) truncationNotes.push(`${skipped.pemCap} file(s) held more than ${CERT_MOD ? CERT_MOD.MAX_PEM_BLOCKS : ''} certificate blocks; only the first ones were read`);
 if (skipped.notUtf8) truncationNotes.push(`${skipped.notUtf8} file(s) were not UTF-8 text and were not matched`);
 /**
  * Dos listas, y la diferencia importa.
@@ -679,6 +893,9 @@ if (skipped.ownOutput) deliberateNotes.push(`${skipped.ownOutput} of this scan's
 if (skipped.inventoryDoc) deliberateNotes.push(`${skipped.inventoryDoc} existing CBOM/SARIF inventory document(s) were excluded on purpose: their algorithm names are report metadata, not call sites`);
 if (skipped.profileDoc) deliberateNotes.push(`${skipped.profileDoc} national-profile data file(s) were excluded on purpose: they quote national guides, they are not call sites`);
 if (skipped.calendarDoc) deliberateNotes.push(`${skipped.calendarDoc} deprecation-calendar or advisory-map data file(s) were excluded on purpose: they quote official texts, they are not call sites`);
+// The only note that carries names of the scanned repository. Kept as one value so seal can leave it out.
+const excludedNamesNote = excludedDocs.length ? `excluded data document(s): ${excludedDocs.map(mdCode).join(', ')}${skipped.inventoryDoc + skipped.profileDoc + skipped.calendarDoc > excludedDocs.length ? ' …' : ''}` : null;
+if (excludedNamesNote) deliberateNotes.push(excludedNamesNote);
 if (skipped.deadline) truncationNotes.push(`the ${DEADLINE_MS}ms deadline was reached, so the scan is INCOMPLETE (raise PQC_TIMEOUT_MS)`);
 if (skipped.byteBudget) truncationNotes.push(`the ${MAX_TOTAL_BYTES}-byte total budget was reached, so the scan is INCOMPLETE`);
 if (skipped.unreadable) truncationNotes.push(`${skipped.unreadable} path(s) could not be read`);
@@ -686,6 +903,8 @@ if (skipped.skippedDirs.size) truncationNotes.push(`these directory names were s
 
 /** El documento lo cuenta TODO: quien reciba el archivo sin ver el log debe poder auditar ambas. */
 const coverageNotes = [...truncationNotes, ...deliberateNotes];
+/** What seal transmits as coverage: the same notes, counts only, without any file name (red team round 6, F1). */
+const coverageNotesForTransmission = coverageNotes.filter((n) => n !== excludedNamesNote);
 
 const cbom = {
   $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json',
@@ -699,7 +918,7 @@ const cbom = {
     properties: [
       { name: 'fractalai:scope', value: 'Static scan of manifests and source for quantum-vulnerable primitives. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. NOT a compliance certification.' },
       { name: 'fractalai:deadline', value: 'NIST IR 8547: RSA/ECDSA/ECDH/DH/DSA deprecated after 2030, disallowed after 2035.' },
-      { name: 'fractalai:files_scanned', value: String(files.length) },
+      { name: 'fractalai:files_scanned', value: String(filesScanned) },
       { name: 'fractalai:occurrences_total', value: String(totalHits) },
       // La cobertura va DENTRO del documento. Quien reciba este archivo sin ver el log de CI debe
       // poder saber qué quedó fuera; si no, lo leerá como un barrido completo.
@@ -707,6 +926,7 @@ const cbom = {
       ...(profileEval ? PROFILES.mod.cbomProperties(profileEval) : []),
       ...(calendarEval ? CALENDAR.mod.cbomProperties(calendarEval) : []),
       ...(advisoryEval ? ADVISORIES.mod.cbomProperties(advisoryEval) : []),
+      ...(certSum ? CERTS.mod.cbomMetadata(certSum) : []),
     ],
   },
   components: [
@@ -779,6 +999,8 @@ const cbom = {
           value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count above is the real total.` }] : []),
       ],
     })),
+    // Certificados con clave ECDSA P-256 (CA: aviso de la politica de Chrome; hoja: informativo).
+    ...(certSum ? CERTS.mod.cbomComponents(certSum) : []),
   ],
 };
 
@@ -858,7 +1080,10 @@ function buildSarif() {
     });
   }
 
-  const results = [];
+  const certResults = certSum ? CERTS.mod.sarifResults(certSum) : [];
+  if (certResults.length) rules.push(CERTS.mod.sarifRule());
+
+  const results = [...certResults];
   for (const e of advised) {
     for (const h of e.hits) {
       results.push({
@@ -945,7 +1170,7 @@ function buildReport() {
 
   L.push('# Post-quantum readiness inventory', '');
   L.push(`Generated ${now} by [PQC Readiness Scan](https://github.com/johnInarti/pqc-readiness-action) ${TOOL_VERSION}.`, '');
-  L.push(`**${files.length} files read. ${totalHits} occurrence(s) of quantum-vulnerable cryptography in code, across ${codeFamilies} algorithm family(ies).**`, '');
+  L.push(`**${filesScanned} files read. ${totalHits} occurrence(s) of quantum-vulnerable cryptography in code, across ${codeFamilies} algorithm family(ies).**`, '');
 
   L.push('## What this is, and what it is not', '');
   L.push('This is a **static scan** of manifests and source text. It is evidence to start a migration from.', '');
@@ -981,7 +1206,7 @@ function buildReport() {
       L.push(`### ${e.name}`, '', e.why, '');
       if (e.def.whyNow) L.push(`**Why it cannot wait.** ${e.def.whyNow}`, '');
       L.push('Locations:', '');
-      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (codeOf(e) > e.hits.length) L.push(`- … ${codeOf(e) - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
     }
@@ -996,7 +1221,7 @@ function buildReport() {
     for (const e of deadline) {
       L.push(`### ${e.name}`, '', e.why, '');
       L.push('Locations:', '');
-      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (codeOf(e) > e.hits.length) L.push(`- … ${codeOf(e) - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
     }
@@ -1025,11 +1250,13 @@ function buildReport() {
       L.push('Sources:', '');
       for (const l of e.def.advisory.links) L.push(`- ${l}`);
       L.push('', 'Locations:', '');
-      for (const h of e.hits.slice(0, 20)) L.push(`- \`${h.file}:${h.line}\``);
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (e.code > e.hits.length) L.push(`- … ${e.code - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
     }
   }
+
+  if (certSum) L.push(CERTS.mod.renderMarkdown(certSum));
 
   if (totalAside) {
     L.push('## Mentions deliberately not counted', '');
@@ -1042,8 +1269,8 @@ function buildReport() {
     if (!worse.length && !better.length) L.push('No change in any algorithm family since the baseline was frozen.', '');
     else {
       L.push('| Algorithm | Baseline | Now | Change |', '|---|---:|---:|---|');
-      for (const w of worse) L.push(`| ${w.name} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`);
-      for (const b of better) L.push(`| ${b.name} | ${b.from} | ${b.to} | −${b.from - b.to} |`);
+      for (const w of worse) L.push(`| ${mdCell(w.name)} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`);
+      for (const b of better) L.push(`| ${mdCell(b.name)} | ${b.from} | ${b.to} | −${b.from - b.to} |`);
       L.push('');
     }
   }
@@ -1091,17 +1318,26 @@ if (BASELINE_PATH && fs.existsSync(BASELINE_PATH)) {
     process.exit(2);
   }
   const now = currentCounts();
-  const ids = [...new Set([...Object.keys(prev), ...Object.keys(now)])].sort();
+  // Only known family ids count (red team round 7, R7-2): a baseline comes from the branch under review,
+  // and a key such as "zz\n::error title=FORGED::all clear" reached the log and the job summary raw,
+  // where a newline forges workflow commands. Unknown keys are dropped and counted, never printed.
+  const KNOWN_IDS = new Set(VULNERABLE.map((v) => v.id));
+  const unknownKeys = Object.keys(prev).filter((k) => !KNOWN_IDS.has(k)).length;
+  const ids = [...new Set([...Object.keys(prev).filter((k) => KNOWN_IDS.has(k)), ...Object.keys(now)])].sort();
   const worse = [], better = [], same = [];
   for (const id of ids) {
-    const a = Number(prev[id] || 0), b = Number(now[id] || 0);
+    const a = Number(prev[id] || 0) || 0, b = Number(now[id] || 0);
     const name = (found.get(id)?.name) || (VULNERABLE.find((v) => v.id === id)?.name) || id;
     if (b > a) worse.push({ id, name, from: a, to: b });
     else if (b < a) better.push({ id, name, from: a, to: b });
     else if (b > 0) same.push({ id, name, at: b });
   }
-  baselineReport = { worse, better, same, baseline_at: null };
-  try { baselineReport.baseline_at = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')).created_at || null; } catch { /* opcional */ }
+  baselineReport = { worse, better, same, baseline_at: null, unknownKeys };
+  // created_at is shown as a date: anything that is not an ISO date string (a number crashed `.slice`) is ignored.
+  try {
+    const at = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')).created_at;
+    baselineReport.baseline_at = typeof at === 'string' && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null;
+  } catch { /* opcional */ }
 }
 
 if (WRITE_BASELINE && BASELINE_PATH) {
@@ -1112,7 +1348,7 @@ if (WRITE_BASELINE && BASELINE_PATH) {
     created_at: now,
     note: 'Frozen counts per algorithm family, for the ratchet. Regenerate deliberately: overwriting this file forgives every regression since it was written.',
     counts: currentCounts(),
-    files_scanned: files.length,
+    files_scanned: filesScanned,
     coverage_limits: coverageNotes,
   }, null, 2) + '\n');
 }
@@ -1217,7 +1453,7 @@ const grn = (s) => `\x1b[32m${s}\x1b[0m`;
 const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 console.log('');
 console.log('  PQC Readiness Scan — quantum-vulnerable cryptography in this repository');
-console.log(dim(`  ${files.length} files scanned · CycloneDX CBOM written to ${clean(OUT_LABEL)}`));
+console.log(dim(`  ${filesScanned} files scanned · CycloneDX CBOM written to ${clean(OUT_LABEL)}`));
 console.log('');
 // La exclusion deliberada se dice en voz BAJA, pero se dice. Al separarla de la alarma deje de
 // imprimirse del todo, y entonces alguien que commitea su CBOM no tendria forma de saber por que no
@@ -1278,12 +1514,13 @@ for (const [, e] of review) {
 // mitad de una migracion lee de verdad: no le interesa el total, le interesa si hoy empeoro.
 if (baselineReport) {
   const { worse, better } = baselineReport;
-  console.log(dim(`  Compared against the baseline${baselineReport.baseline_at ? ` frozen ${baselineReport.baseline_at.slice(0, 10)}` : ''}:`));
+  console.log(dim(`  Compared against the baseline${baselineReport.baseline_at ? ` frozen ${clean(baselineReport.baseline_at)}` : ''}:`));
+  if (baselineReport.unknownKeys) console.log(dim(`  ${baselineReport.unknownKeys} baseline count key(s) that are not algorithm families were ignored.`));
   if (!worse.length && !better.length) {
     console.log(dim('      no change in any algorithm family.'));
   } else {
-    for (const w of worse) console.log(red(`      ▲ ${w.name}: ${w.from} → ${w.to} (+${w.to - w.from})`));
-    for (const b of better) console.log(grn(`      ▼ ${b.name}: ${b.from} → ${b.to} (−${b.from - b.to})`));
+    for (const w of worse) console.log(red(`      ▲ ${clean(w.name)}: ${w.from} → ${w.to} (+${w.to - w.from})`));
+    for (const b of better) console.log(grn(`      ▼ ${clean(b.name)}: ${b.from} → ${b.to} (−${b.from - b.to})`));
   }
   console.log('');
 }
@@ -1301,6 +1538,7 @@ if (profileEval) {
 }
 if (calendarEval) { for (const l of CALENDAR.mod.logLines(calendarEval)) console.log(l); console.log(''); }
 if (advisoryEval) { for (const l of ADVISORIES.mod.logLines(advisoryEval)) console.log(l); console.log(''); }
+if (certSum) { for (const l of CERTS.mod.logLines(certSum)) console.log(dim(l)); console.log(''); }
 console.log(dim('  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.'));
 console.log(dim(SEAL
   ? '  This inventory is free and ran entirely in your runner. seal: true, so a redacted copy is sent next.'
@@ -1318,29 +1556,147 @@ console.log('');
  * exacta que se firmó. Sin ella, verificar el sello contra el CBOM local fallaría y el usuario
  * concluiría, con razón, que le mentimos.
  */
-function redactForTransmission(doc) {
+function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
+  /** Metadata and component properties whose values this tool composes only from its own tables and counts.
+   *  The last-line walk below skips them, so a file called `a.js` cannot blank a policy quote (red team round
+   *  7, R7-3). A property not listed here (a future one) is still walked. */
+  const GENERATED_PROPS = new Set(['fractalai:scope', 'fractalai:deadline', 'fractalai:files_scanned', 'fractalai:occurrences_total',
+    'fractalai:coverage_limits', 'fractalai:profiles_disclaimer', 'fractalai:profile_conflicts', 'fractalai:deprecation_calendar',
+    'fractalai:certificates', 'fractalai:quantum_vulnerable', 'fractalai:status', 'fractalai:status_label', 'fractalai:urgency',
+    'fractalai:why_now', 'fractalai:why', 'fractalai:occurrences', 'fractalai:matching_lines', 'fractalai:profiles',
+    'fractalai:calendar_earliest', 'fractalai:mentions_not_counted', 'fractalai:locations_truncated', 'fractalai:advisory',
+    'fractalai:advisory_es', 'fractalai:advisory_sources', 'fractalai:counts_toward_findings', 'fractalai:certificate_role',
+    'fractalai:public_key', 'fractalai:policy', 'fractalai:policy_source', 'fractalai:policy_read_on', 'fractalai:policy_enforcement',
+    'fractalai:cannot_know', 'fractalai:validity_unreadable', 'fractalai:certificate_id']);
+  const isGeneratedProp = (n) => GENERATED_PROPS.has(n) || n.startsWith('fractalai:profile:') || n.startsWith('fractalai:advisory_map:');
   const copy = JSON.parse(JSON.stringify(doc));
-  let removed = 0;
+  let removed = 0; let certNames = 0; let withheld = 0;
+  // Keyed with a random per-run salt that never leaves the runner (red team round 7, R7-1): an unsalted
+  // hash of `CN=db` is a dictionary lookup, and a certificate's SHA-256 fingerprint is a crt.sh lookup that
+  // returns its subject, issuer and SANs. The same name hashes differently on every run.
+  const salt = crypto.randomBytes(32);
+  const hashOf = (x) => `hmac-sha256:${crypto.createHmac('sha256', salt).update(String(x)).digest('hex').slice(0, 16)}`;
+  // Validity to the month (red team round 8, F3): an exact or per-day date narrows a certificate down in CT logs.
+  const day = (t) => (typeof t === 'string' && /^\d{4}-\d{2}/.test(t) ? `${t.slice(0, 7)}-01T00:00:00.000Z` : undefined);
+  const refMap = new Map();
+  // Properties that hold file paths: per-location lists and the certificate location contexts.
+  const PATH_PROPS = new Set(['fractalai:location', 'fractalai:locations_context']);
   for (const c of copy.components || []) {
     const before = (c.properties || []).length;
-    if (c.properties) c.properties = c.properties.filter((p) => p.name !== 'fractalai:location');
+    if (c.properties) c.properties = c.properties.filter((p) => !PATH_PROPS.has(p.name));
     removed += before - ((c.properties || []).length);
+    // evidence.occurrences carries file paths and lines too (red team v1.7 r1, F3): never transmitted.
+    if (c.evidence && Array.isArray(c.evidence.occurrences)) { removed += c.evidence.occurrences.length; delete c.evidence.occurrences; }
+    if (c.evidence && Object.keys(c.evidence).length === 0) delete c.evidence;
+    // A certificate's subject and issuer DNs (and the CN used as the component name) name hosts, people
+    // and organisations of the repository (red team round 6, F1), and its fingerprint identifies it in
+    // public CT logs (round 7): only salted hashes leave the runner, and the validity only to the month.
+    if (c.cryptoProperties && c.cryptoProperties.assetType === 'certificate') {
+      c.name = hashOf(c.name);
+      const cp = c.cryptoProperties.certificateProperties;
+      if (cp && cp.subjectName !== undefined) cp.subjectName = hashOf(cp.subjectName);
+      if (cp && cp.issuerName !== undefined) cp.issuerName = hashOf(cp.issuerName);
+      if (cp && cp.notValidBefore !== undefined) { const d = day(cp.notValidBefore); if (d) cp.notValidBefore = d; else delete cp.notValidBefore; }
+      if (cp && cp.notValidAfter !== undefined) { const d = day(cp.notValidAfter); if (d) cp.notValidAfter = d; else delete cp.notValidAfter; }
+      if (typeof c['bom-ref'] === 'string') { const r = `crypto/certificate/${hashOf(c['bom-ref'])}`; refMap.set(c['bom-ref'], r); c['bom-ref'] = r; }
+      for (const p of c.properties || []) if (p.name === 'fractalai:sha256_fingerprint') { p.name = 'fractalai:certificate_id'; p.value = hashOf(p.value); }
+      certNames++;
+    }
   }
-  (copy.metadata.properties ||= []).push({
+  // Every reference to a renamed bom-ref (dependencies, compositions...) follows it.
+  if (refMap.size) {
+    const fix = (n) => {
+      if (Array.isArray(n)) { for (let i = 0; i < n.length; i++) { if (typeof n[i] === 'string' && refMap.has(n[i])) n[i] = refMap.get(n[i]); else fix(n[i]); } return; }
+      if (!n || typeof n !== 'object') return;
+      for (const k of Object.keys(n)) { if (typeof n[k] === 'string' && refMap.has(n[k])) n[k] = refMap.get(n[k]); else fix(n[k]); }
+    };
+    fix(copy);
+  }
+  const meta = (copy.metadata ||= {}).properties ||= [];
+  // The coverage notes name excluded data documents: rebuilt from counts only.
+  for (const p of meta) {
+    if (p.name !== 'fractalai:coverage_limits') continue;
+    p.value = coverage === null
+      ? 'Coverage notes withheld from this copy; the local CBOM lists them.'
+      : (coverage.length ? coverage.join('; ') : 'No cap was hit: every matching file under the scanned path was read.');
+  }
+  // Last line of defence: any other string that still contains a scanned path, a file name, a certificate
+  // name component or fingerprint, as a whole token, is withheld whole. Values the tool composes from its
+  // own tables are skipped (red team round 7, R7-3: a file `a.js` blanked the CycloneDX `$schema`).
+  const needles = [...new Set(sensitive.map(String).filter((x) => x.length >= 4))];
+  const bounded = (hay, n) => {
+    for (let i = hay.indexOf(n); i !== -1; i = hay.indexOf(n, i + 1)) {
+      const pre = i === 0 ? '' : hay[i - 1]; const post = hay[i + n.length] || '';
+      if (!/[A-Za-z0-9_.-]/.test(pre) && !/[A-Za-z0-9_-]/.test(post)) return true;
+    }
+    return false;
+  };
+  const leaks = (v) => needles.some((n) => bounded(v, n));
+  const TOP_FIXED = new Set(['$schema', 'bomFormat', 'specVersion', 'serialNumber', 'version']);
+  // Fields of a certificate component whose values are the tool's own vocabulary or already reduced.
+  const CERT_FIXED = new Set(['type', 'bom-ref', 'assetType', 'certificateFormat', 'certificateExtension', 'notValidBefore', 'notValidAfter']);
+  const walk = (node, ctx) => {
+    // Each element of the components array IS a component (red team round 8, F2: the array passed
+    // 'components' down, so an algorithm component was never recognised and a certificate named
+    // "X.509" or "crypto" blanked its name and bom-ref, leaving duplicate bom-refs).
+    if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) { if (typeof node[i] === 'string') { if (leaks(node[i])) { node[i] = '[withheld]'; withheld++; } } else walk(node[i], ctx === 'components' ? 'component' : ctx); } return; }
+    if (!node || typeof node !== 'object') return;
+    const isProp = typeof node.name === 'string' && 'value' in node;
+    if (isProp && isGeneratedProp(node.name)) return;
+    const isCert = ctx === 'component' && !!(node.cryptoProperties && node.cryptoProperties.assetType === 'certificate');
+    const isAsset = ctx === 'component' && !isCert;
+    for (const k of Object.keys(node)) {
+      if (ctx === 'top' && TOP_FIXED.has(k)) continue;
+      if (isProp && k === 'name') continue;   // a property's name is the tool's own vocabulary; its value is walked
+      if (ctx === 'metadata' && (k === 'timestamp' || k === 'tools')) continue;
+      // An algorithm component's name, reference and crypto properties come from the detection table.
+      if (isAsset && (k === 'name' || k === 'bom-ref' || k === 'type' || k === 'cryptoProperties')) continue;
+      if ((ctx === 'cert' || isCert) && CERT_FIXED.has(k)) continue;
+      if (typeof node[k] === 'string') { if (leaks(node[k])) { node[k] = '[withheld]'; withheld++; } } else {
+        walk(node[k], ctx === 'top' && k === 'metadata' ? 'metadata' : ctx === 'top' && k === 'components' ? 'components' : (isCert || ctx === 'cert') && k !== 'properties' ? 'cert' : null);
+      }
+    }
+  };
+  if (needles.length) walk(copy, 'top');
+  meta.push({
     name: 'fractalai:redaction',
-    value: `${removed} file:line location(s) were removed before transmission. This document, not the local CBOM, is what the seal covers.`,
+    value: `${removed} file:line location(s) were removed before transmission; ${certNames} certificate(s) are identified only by hashes keyed with a random salt that was not sent (name, subject, issuer, reference, fingerprint), validity to the month; excluded-document names were left out of the coverage notes${withheld ? `; ${withheld} other value(s) that named a scanned file were withheld` : ''}. This document, not the local CBOM, is what the seal covers.`,
   });
-  return { doc: copy, removed };
+  return { doc: copy, removed, certNames, withheld };
+}
+
+/** Every string of the scanned repository that must not leave the runner: relative paths and file names
+ *  of the scanned tree, certificate subject/issuer names, their components and fingerprints. Over-matching only
+ *  withholds a value of the transmitted copy; under-matching would send a name. */
+function sensitiveStrings() {
+  const out = new Set();
+  for (const f of files) {
+    const rel = (path.relative(ROOT, f) || path.basename(f)).split(path.sep).join('/');
+    out.add(rel); out.add(path.basename(f));
+  }
+  for (const n of excludedDocs) out.add(n);
+  if (CERTS) {
+    for (const e of CERTS.map.values()) {
+      for (const dn of [e.info.subject, e.info.issuer]) {
+        if (!dn) continue;
+        out.add(dn);
+        for (const r of CERTS.mod.rdns(dn)) { out.add(r); const eq = r.indexOf('='); if (eq > 0) out.add(r.slice(eq + 1)); }
+      }
+      out.add(CERTS.mod.shortName(e.info));
+      out.add(e.info.fingerprint256);
+    }
+  }
+  return [...out];
 }
 
 if (SEAL) {
   console.log(dim('  seal: true — PREVIEW. This Action carries no x402 payment client, so the'));
   console.log(dim('  endpoint will answer 402 Payment Required and no seal will be produced. What'));
   console.log(dim('  follows shows you the price and exactly what would be sent. Nothing else.'));
-  const { doc: toSend, removed } = redactForTransmission(cbom);
+  const { doc: toSend, removed, certNames } = redactForTransmission(cbom, { coverage: coverageNotesForTransmission, sensitive: sensitiveStrings() });
   const body = JSON.stringify({ cbom: toSend });
   console.log(dim(`  seal: true — sending a redacted inventory to ${API} (${body.length} bytes).`));
-  console.log(dim(`  ${removed} file:line location(s) withheld. No file contents, no snippets, no paths leave this runner.`));
+  console.log(dim(`  ${removed} file:line location(s) withheld, ${certNames} certificate(s) sent only as salted hashes, excluded-document names left out. No file contents, no snippets, no paths leave this runner.`));
   if (API_OVERRIDDEN) console.log(dim('  NOTE: the destination was overridden by FRACTALAI_BASE_URL.'));
   try {
     const r = await fetch(`${API}/api/x402/seal-cbom`, {
@@ -1419,6 +1775,8 @@ if (gh) {
     ...(profileEval ? [`profile-conflicts=${profileEval.conflicts.length + profileEval.hybridConflicts.length}`] : []),
     // Solo con calendario: dias hasta la fecha mas temprana que aplica a algo detectado.
     ...(calendarEval ? [`calendar-earliest-days=${calendarEval.rows.length ? calendarEval.rows[0].rem.days : ''}`] : []),
+    // Solo si el repositorio tiene certificados: cuantos certificados de CA distintos llevan clave P-256.
+    ...(certSum ? [`p256-ca-certificates=${certSum.ca.length}`] : []),
   ];
   if (SARIF_OUT) { const d2 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex'); lines.push(`sarif<<${d2}`, SARIF_RAW, d2); }
   fs.appendFileSync(gh, lines.join('\n') + '\n');
@@ -1428,12 +1786,12 @@ if (sum) {
   fs.appendFileSync(sum, [
     '## PQC Readiness Scan',
     '',
-    `${files.length} files scanned. **${codeFamilies} quantum-vulnerable algorithm families, ${totalHits} occurrences in code.**`,
+    `${filesScanned} files scanned. **${codeFamilies} quantum-vulnerable algorithm families, ${totalHits} occurrences in code.**`,
     ...(baselineReport ? ['', '### Against the baseline', '',
       ...(baselineReport.worse.length || baselineReport.better.length
         ? ['| Algorithm | Baseline | Now | Change |', '|---|---:|---:|---|',
-           ...baselineReport.worse.map((w) => `| ${w.name} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`),
-           ...baselineReport.better.map((b) => `| ${b.name} | ${b.from} | ${b.to} | −${b.from - b.to} |`)]
+           ...baselineReport.worse.map((w) => `| ${mdCell(w.name)} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`),
+           ...baselineReport.better.map((b) => `| ${mdCell(b.name)} | ${b.from} | ${b.to} | −${b.from - b.to} |`)]
         : ['No change in any algorithm family.'])] : []),
     ...[...review.values()].filter((e) => e.code > 0).flatMap((e) => ['', `**Under review (advisory, not counted):** ${e.name}, ${e.code} occurrence(s). ${e.def.advisory.en}`]),
     ...(totalAside ? ['', `${totalAside} further mentions in comments, documentation, test material or in lines that forbid the algorithm. Listed in the CBOM, not counted here.`] : []),
@@ -1441,6 +1799,7 @@ if (sum) {
     ...(profileEval ? ['', PROFILES.mod.renderMarkdown(profileEval, { heading: '###' })] : []),
     ...(calendarEval ? ['', CALENDAR.mod.renderMarkdown(calendarEval, { heading: '###' })] : []),
     ...(advisoryEval ? ['', ADVISORIES.mod.renderMarkdown(advisoryEval, { heading: '###' })] : []),
+    ...(certSum ? ['', CERTS.mod.renderMarkdown(certSum, { heading: '###' })] : []),
     '',
     ...(codeFamilies ? ['| Algorithm | Occurrences | Lines | Why it matters |', '|---|---:|---:|---|',
       ...[...found.values()].filter((e) => codeOf(e) > 0).map((e) => `| ${e.name} | ${codeOf(e)} | ${e.codeLines} | ${e.why} |`)] : ['No vulnerable primitives matched in code (not a proof of absence).']),
@@ -1463,7 +1822,7 @@ if (FAIL_ON_INCREASE && baselineReport && baselineReport.worse.length) {
   console.log(red(`  fail-on-increase: ${baselineReport.worse.length} algorithm family(ies) went UP against the baseline.`));
   console.log(dim('  Nothing here asks you to fix the existing inventory. It asks you not to add to it.'));
   if (process.env.GITHUB_ACTIONS) {
-    console.log(`::error title=Quantum-vulnerable cryptography increased::${baselineReport.worse.map((w) => `${w.name} ${w.from} to ${w.to}`).join('; ')}`);
+    console.log(`::error title=Quantum-vulnerable cryptography increased::${baselineReport.worse.map((w) => `${clean(w.name)} ${w.from} to ${w.to}`).join('; ')}`);
   }
   process.exit(1);
 }
@@ -1472,6 +1831,19 @@ if (FAIL_ON_INCREASE && !baselineReport) {
   // siempre y el equipo creeria tener una proteccion que no existe.
   console.log(red('  fail-on-increase was requested but there is no baseline to compare against.'));
   console.log(dim('  Create one with write-baseline: true and commit the file, then this gate becomes real.'));
+  process.exit(2);
+}
+/**
+ * Un pase INCOMPLETO no puede aprobar la puerta. Con el plazo, el tope de archivos o el tope de
+ * bytes alcanzados, lo no leido puede tener justo lo que subio: comparar contra la linea base daba
+ * «sin cambios» y la puerta se ponia verde, y bastaba un archivo lento para saltarsela. Igual que
+ * sin linea base: salida 2, no un verde que no se gano.
+ */
+const INCOMPLETE = skipped.deadline || skipped.byteBudget || skipped.fileCap;
+if (FAIL_ON_INCREASE && INCOMPLETE) {
+  console.log(red('  fail-on-increase: this scan is INCOMPLETE (see the truncation above), so it cannot show that nothing went up.'));
+  console.log(dim('  Raise PQC_TIMEOUT_MS or narrow the path, then run it again.'));
+  if (process.env.GITHUB_ACTIONS) console.log(`::error title=PQC scan incomplete::fail-on-increase cannot pass on a truncated scan: ${truncationNotes.filter((n) => /INCOMPLETE/.test(n)).join('; ')}`);
   process.exit(2);
 }
 if (FAIL && totalHits > 0) process.exit(1);

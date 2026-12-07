@@ -47,6 +47,9 @@ push, for free.
 - Also reports what is **already quantum-resistant** (ML-DSA, ML-KEM, SLH-DSA, AES-256,
   SHA-2/3), so the inventory is not one-sided, and flags FN-DSA / Falcon as **under review**
   (an advisory that changes no count; see below).
+- Parses the **X.509 certificates committed in the repository** and flags CA certificates with an
+  ECDSA P-256 key, which the Chrome Root Program plans to block in chains to its root store from
+  15 March 2027 (an advisory that changes no count; see below).
 - Emits a **CycloneDX 1.6 CBOM** (Cryptographic Bill of Materials, ECMA-424) with
   `cryptographic-asset` components — the format regulators and SBOM tooling already read.
 - Writes a table to your GitHub job summary and exposes `findings` / `cbom` as outputs.
@@ -252,6 +255,81 @@ static scan, and why. Of the 32 items, 19 are not observable: servers, owners, m
 vendor engagement and live traffic detection are not in source text. That is said, not implied by
 silence. **Evidence for an item is not completion of the item.**
 
+## Certificates with ECDSA P-256 CA keys (Chrome Root Program, December 2026)
+
+*Unreleased.* On 3 December 2026 the Chrome Root Program posted
+[*"Chrome will soon block certificate chains that include P-256 CA keys"*](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o/m/F3coxh88BgAJ)
+on the CCADB public list (read on 4 December 2026). In its words:
+
+> "starting at 00:00:00 UTC on March 15, 2027, Chrome plans to block TLS server authentication
+> certificates that chain to a root in the Chrome Root Store if any CA certificate in the chain has
+> an ECDSA P-256 (secp256r1) key." "This covers roots and subordinate CAs (including
+> cross-certificates)." "Subscriber keys are not affected at this time."
+
+The scanner now parses every X.509 certificate committed in the repository, with
+`node:crypto` `X509Certificate` and no dependency: PEM blocks in any file it reads (`.pem`, `.crt`,
+`.cer`, chain files, CA bundles, a PEM pasted into source or documentation, including a string
+literal with `\n` escapes) and binary DER in `.der`, `.cer` and `.crt` files. For each certificate
+with an ECDSA P-256 key (`namedCurve` `prime256v1`):
+
+- **CA certificate** (basicConstraints `cA=TRUE`, root, subordinate or cross-certificate, expired
+  or not): an **advisory**, with the quote, the source URL and the dates. In the report; in the
+  CBOM as a `cryptographic-asset` component with `assetType: certificate` and
+  `certificateProperties` (subject, issuer, validity, format), plus `fractalai:status =
+  policy-advisory`, the SHA-256 fingerprint, the quote, `fractalai:policy_source`,
+  `fractalai:policy_read_on` and `fractalai:cannot_know`; in SARIF as rule
+  `pqc/chrome-p256-ca-key` at level `note` with no security severity; and in the
+  `p256-ca-certificates` output.
+- **Self-signed certificate not marked as a CA** (a v1 certificate, or one with keyUsage
+  `keyCertSign` but no basicConstraints): listed separately, never as "not affected". Nothing in the
+  file says it is not a trust anchor, so the scan says: not marked as a CA; if used as a trust anchor
+  it may be in scope. No SARIF result, no change to `p256-ca-certificates`.
+- **Leaf certificate**: an **informational note** quoting *"Subscriber keys are not affected at
+  this time"*. Listed because the same post says the restriction could later extend to subscriber
+  certificates. No SARIF result.
+
+What it never says: that Chrome will block your site. Whether a certificate found in a repository is
+ever served in a TLS chain that leads to a root of the Chrome Root Store cannot be known from a
+repository scan; a private, test or mTLS-only CA is outside the policy as written. Every output
+says so. A CA in test material or documentation is listed in the CBOM and the report and raises no
+SARIF note. The advisory never changes `findings`, the badge, the baseline or a gate. A repository
+without certificates gets exactly the same output as before, including one whose only "certificate"
+is a PEM template or stub in code (fewer than 128 base64 characters between the markers, in a file
+that is not `.pem`, `.crt`, `.cer` or `.der`) or whose only `.der` files are keys or CRLs
+(a `.der` not shaped like a certificate, and with no `-----BEGIN ` marker, is neither a certificate
+nor a scanned file; a PEM saved as `.der` is read as a certificate file).
+
+Certificate names come from the scanned repository and are treated as hostile: control, bidi and
+invisible characters (zero-width spaces and joiners, soft hyphen, BOM, Hangul fillers, tag
+characters) are replaced in the log and the report, the short name is the subject's own CN (a
+comma escaped inside another attribute cannot smuggle one in), names are shown as code spans in Markdown (no link, image, HTML or heading
+can render) and cut at 200 characters (never inside a surrogate pair), and tables list at most 50 certificates with the rest
+counted; the CBOM keeps every certificate and its full name. A certificate whose validity dates
+cannot be read gets no date in the CBOM, rather than an invented one. Quotes and verification:
+[`FUENTES-CHROME-P256-2026-12.md`](FUENTES-CHROME-P256-2026-12.md).
+
+What counts as "could not be parsed": a block between `BEGIN`/`END CERTIFICATE` markers whose
+content is not base64 or is not an X.509 certificate, in a certificate file (`.pem`, `.crt`,
+`.cer`), or anywhere else when it carries at least 128 base64 characters; a `BEGIN` with no `END`
+in a certificate file; and a binary `.der`, `.cer` or `.crt` shaped like a certificate that
+`node:crypto` cannot read. Those are counted and reported, never guessed. A PEM written as
+adjacent string literals is joined and parsed: `+`, `,`, `.` (PHP), `&`, `<>` (Elixir), `||` (SQL),
+`..` (Lua), Objective-C `@"..."`, Python and C implicit concatenation, C, Ruby and shell backslash
+continuation, `#` comments after each line, a JSON string with `\/`, and `&#13;`, `&#10;` or
+`<br>` line breaks; the join is linear (whitespace first, then a fixed-length pattern) and only runs
+when the plain block is not base64. At most 5 000 real blocks are read per file (templates and
+stubs do not count), and the scan deadline is checked inside the file and after it; either limit is
+reported as truncated coverage.
+
+Not covered, and not reported as unparsed (the scan cannot see them): PKCS#7 (`.p7b`, `BEGIN
+PKCS7`) and PKCS#12 bundles; `TRUSTED CERTIFICATE` and `X509 CERTIFICATE` blocks; a PEM that is
+itself base64-encoded again (a Kubernetes `Secret` `data:` field) or compressed; a PEM built at
+run time from pieces, or with lowercase markers; DER in a `.pem` file (reported as not UTF-8 text);
+and files whose extension the scan does not read (`.cert`, `.bundle`, `.tpl`, `.env`, `.html`).
+A CA is recognised only by basicConstraints `cA=TRUE`: a self-signed certificate without it is
+listed as possibly in scope (above), and a NOT self-signed certificate without it (an intermediate
+that relies on keyUsage alone) is listed as a leaf.
+
 ## The ratchet: the gate you can actually switch on
 
 `fail-on-findings` is honest and unusable on day one. A real repository has hundreds of
@@ -278,8 +356,12 @@ The comparison is **per algorithm family, not per total**, on purpose: removing 
 sites and adding one key-agreement site lowers the total and raises your real exposure. A single
 number hides exactly the change that matters.
 
-Two deliberate refusals. Asking for `fail-on-increase` with no baseline **fails the job** instead
-of passing green, because a gate that silently protects nothing is worse than no gate. And
+Three deliberate refusals. Asking for `fail-on-increase` with no baseline **fails the job** (exit 2)
+instead of passing green, because a gate that silently protects nothing is worse than no gate. An
+**incomplete** scan (the deadline, the 20 000-file cap or the 512 MiB budget reached) also fails
+the gate with exit 2, even when nothing went up in what was read: the part that was not read could
+hold exactly the increase, and one slow file was enough to push a scan past its deadline. Raise
+`PQC_TIMEOUT_MS` or narrow `path`. And
 `write-baseline` is never automatic: overwriting the file forgives every regression since it was
 written, so that has to be somebody's decision.
 
@@ -397,6 +479,7 @@ jobs:
 | `profile-conflicts` | Only with two or more profiles: how many detected algorithms (plus hybrid postures) the selected guides judge differently. |
 | `calendar-earliest-days` | Only with `calendar`: days to the earliest calendar date that applies to a family found in code. Negative once passed. |
 | `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
+| `p256-ca-certificates` | Only when the repository contains X.509 certificates: distinct CA certificates with an ECDSA P-256 key (Chrome Root Program policy, advisory). Never part of `findings`. |
 
 ### It never counts itself
 
@@ -405,6 +488,9 @@ inflate every number with findings that are our own report — and that is not o
 artefact: anyone who commits their CBOM, which is exactly what we recommend, would poison every
 later scan. This action's own outputs are excluded by path, and any CycloneDX, SARIF or baseline
 document is excluded **by content**, under any filename. The exclusion is reported, not silent.
+"By content" means a `.json` or `.sarif` file that parses and whose top-level keys are exactly those
+of the document type (CycloneDX, SARIF 2.1.0, or this action's baseline, profiles, calendar and
+advisory map); a dependency manifest such as `package.json` is never excluded, whatever it contains.
 
 ## Optional: a signed inventory — preview, not yet usable
 
@@ -425,11 +511,19 @@ The honest state of it:
   changes nothing about the scan, which already ran and already wrote your CBOM.
 
 **What would leave your runner, precisely.** Not the CBOM you have on disk. Every
-`fractalai:location` property is stripped first, so no `path/to/file.ts:LINE` from your
-repository crosses the wire. What would be sent is the algorithm families, their occurrence
-counts, and the file count. No file contents, no code snippets, no secret values, no repository
-or organisation name, no identifier of you or your runner. The exact redacted document is
-written next to the CBOM so you can read, diff and keep what was sent.
+`fractalai:location` property, every `evidence.occurrences` entry and every certificate location
+context is stripped first, so no `path/to/file.ts:LINE` from your repository crosses the wire. The
+coverage notes are rebuilt from counts only (the names of excluded data documents stay on disk). A
+certificate's name, subject, issuer, reference and SHA-256 fingerprint are sent only as HMAC-SHA-256
+values keyed with a random salt that is drawn on every run and never sent, so they cannot be looked up
+in Certificate Transparency logs or guessed from a dictionary, and the same certificate hashes
+differently each time; its validity dates are sent to the month. As a last check, any other value that
+still contains a scanned path, file name, certificate name component or fingerprint as a whole token is
+replaced by `[withheld]`. What would be sent is the algorithm
+families, their occurrence counts, and the file count. No file contents, no code snippets, no secret
+values, no repository or organisation name, no identifier of you or your runner. When a seal is
+returned, the exact redacted document is written next to the CBOM so you can read, diff and keep
+what was sent.
 
 If your repository paths are confidential, that is already handled, and with the default
 `seal: false` the process opens **zero** network connections of any kind.
