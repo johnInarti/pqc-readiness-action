@@ -5,6 +5,20 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## Unreleased (v1.7 candidate, not tagged)
+
+- **Dependency rule: no more prose matches.** `cryptography` (or any listed library name) inside a
+  manifest `description`, `keywords`, `categories`, `classifiers`, `readme`, authors/links/licence
+  fields, their multi-line values, or XML `<description>`/`<name>` no longer counts as a declared
+  dependency. `name = "ring"` in `Cargo.lock`/`poetry.lock` still does. PEP 508 specifiers such as
+  `cryptography>=42` now match, and `requirements*.txt` is read as a manifest, not as documentation.
+- **Pre-standard, migrate.** CRYSTALS-Kyber/Dilithium round-3 crates and packages are no longer
+  reported as ML-KEM/ML-DSA (FIPS 203/204); see the README section.
+- **Optional TLS probe** (`tls-endpoints`): TLS version, key exchange group (hybrid PQ vs classical),
+  certificate signature algorithm, key and expiry, as CBOM crypto assets. Informational.
+
+---
+
 ## v1.6.0 (2026-12-06)
 
 ### Certificates with ECDSA P-256 CA keys (Chrome Root Program, 2026-12-03)
