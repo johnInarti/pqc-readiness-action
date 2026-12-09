@@ -124,6 +124,20 @@ What the advisory does and does not touch:
 - Before v1.3.0, `FN-DSA` was matched by the DSA rule and reported as **legacy DSA**. That false
   positive is fixed.
 
+## A fourth status: pre-standard, migrate (CRYSTALS round 3)
+
+`pqcrypto-kyber`, `pqc_kyber`, `pqcrypto-dilithium`, `pqc_dilithium`, `crystals-kyber[-js]`,
+`crystals-dilithium`, `kyberlib`, CIRCL's `kem/kyber` and `sign/dilithium` packages and the draft TLS
+group `X25519Kyber768Draft00` implement the **round-3 submissions**, not the final standards. FIPS 203
+(ML-KEM, Appendix C) and FIPS 204 (ML-DSA, Appendix D) list the changes made after round 3; keys,
+ciphertexts and signatures do not interoperate. Until v1.6.0 those names matched the ML-KEM / ML-DSA
+rules and were reported as **already quantum-resistant**. They are now reported as
+**pre-standard, migrate**: status `pre-standard` in the CBOM, a `note`-level SARIF rule
+(`pqc/kyber-round3-pre-standard`, `pqc/dilithium-round3-pre-standard`), a section in the report and a
+line in the pull-request comment. Like *under review*, it is an advisory: it changes no finding count,
+badge, baseline or gate. A bare `Kyber768` or `Dilithium3` still counts in the ML-KEM / ML-DSA family,
+because many codebases use those names informally for the standard; the scan does not guess which.
+
 ## National profiles: one scan, every national guide
 
 *New in v1.4.0, opt-in.* A multinational asks one question that no single guide answers: **for this
@@ -330,6 +344,35 @@ A CA is recognised only by basicConstraints `cA=TRUE`: a self-signed certificate
 listed as possibly in scope (above), and a NOT self-signed certificate without it (an intermediate
 that relies on keyUsage alone) is listed as a leaf.
 
+## Optional: probe your TLS endpoints
+
+```yaml
+      - uses: johnInarti/pqc-readiness-action@<full-sha>
+        with:
+          tls-endpoints: |
+            example.com:443
+            api.example.com:8443
+```
+
+For each `host:port` you list, **and for no other host**, the scan makes one read-only TLS handshake
+and records: the negotiated TLS version and cipher suite; the key exchange group, classified as
+**hybrid post-quantum** (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`),
+**pre-standard** (`X25519Kyber768Draft00`) or **classical** (`X25519`, `P-256`, `ffdhe…`); and the leaf
+certificate's signature algorithm, public key type and expiry. Each endpoint becomes a CycloneDX
+`cryptographic-asset` with `assetType: protocol` (`protocolProperties.type: tls`), and each
+certificate an asset with `assetType: certificate`. Unreachable hosts are listed with their error and
+never fail the scan; each handshake has a timeout. The probe is informational: it changes no finding
+count, badge, baseline or gate, and `seal` never transmits the probed hosts or their certificates.
+
+**What the client can offer decides what you see.** A server can only pick a post-quantum group the
+client offers. Measured on 2026-12-08: Node 20 (OpenSSL 3.0) cannot offer ML-KEM groups; Node 22 and
+24 (OpenSSL 3.5) offer them but `getEphemeralKeyInfo()` returns nothing for a hybrid group; Node 26
+offers and names it. When Node cannot name the group, or could not offer a post-quantum one, the scan
+runs `openssl s_client -groups …` if an `openssl` is on the PATH (OpenSSL 3.5+ can offer ML-KEM;
+LibreSSL and OpenSSL 3.0 cannot). If no client could offer a post-quantum group, the result is
+reported as **undetermined**, never as classical, with the reason in `fractalai:tls_notes`. For a
+reliable answer on GitHub-hosted runners, add `actions/setup-node` with Node 26 before this step.
+
 ## The ratchet: the gate you can actually switch on
 
 `fail-on-findings` is honest and unusable on day one. A real repository has hundreds of
@@ -464,6 +507,7 @@ jobs:
 | `calendar` | `false` | Add the dated deprecation calendar (NIST IR 8547, EO 14412, CNSA 2.0), years counted from the scan date. See [Deprecation calendar](#deprecation-calendar-dates-as-data-years-counted-from-the-scan). |
 | `calendar-as-of` | — | With `calendar`: count from this date (YYYY-MM-DD) instead of the scan date. |
 | `advisory` | — | Map the scan onto an advisory item by item: `nsa-immediate-actions`. |
+| `tls-endpoints` | — | Optional TLS probe: `host:port` list (comma or newline, at most 32). One read-only handshake per listed endpoint, no other host. See [Optional: probe your TLS endpoints](#optional-probe-your-tls-endpoints). |
 | `token` | job token | Used only for the SARIF upload and the pull-request comment. |
 
 ### Outputs

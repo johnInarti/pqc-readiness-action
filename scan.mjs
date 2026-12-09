@@ -91,6 +91,20 @@ if (ADVISORY_RAW.trim()) {
   const mod = await import('./advisories.mjs');
   try { ADVISORIES = { mod, list: mod.loadAdvisories(ADVISORY_RAW) }; } catch (e) { console.error(`  advisory: ${cleanErr(e)}`); process.exit(2); }
 }
+/**
+ * Sondeo TLS (v1.7). Vacio = el modulo ni se importa y ninguna salida cambia. Solo se contactan los
+ * host:port que el usuario lista; una lista mal formada se rechaza (salida 2), no se adivina.
+ */
+const TLS_ENDPOINTS_RAW = input('PQC_TLS_ENDPOINTS', 'tls-endpoints', '');
+let TLSP = null;   // { mod, endpoints, rows }
+if (TLS_ENDPOINTS_RAW.trim()) {
+  const mod = await import('./tls-probe.mjs');
+  try {
+    const endpoints = mod.parseEndpoints(TLS_ENDPOINTS_RAW);
+    if (!endpoints.length) throw new Error('no endpoint given');
+    TLSP = { mod, endpoints, rows: null };
+  } catch (e) { console.error(`  tls-endpoints: ${cleanErr(e)}`); process.exit(2); }
+}
 /** Los perfiles y el mapa de avisos usan la misma deteccion de conjuntos de parametros e hibridos. */
 let SUBJECT_DETECT = PROFILES ? PROFILES.mod : null;
 if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs');
@@ -295,7 +309,7 @@ const VULNERABLE = [
   { id: 'dependency', name: 'Dependency implementing classical cryptography',
     primitive: 'unknown', fns: ['unknown'], manifestOnly: true, urgency: 'inventory',
     whyNow: 'A declared dependency is an inventory entry, not a call site: the primitive travels with your build but this scan does not prove your code reaches it.',
-    re: /(?:^|[@/"'\s=:,>])(?:elliptic|tweetnacl|ethers|web3|bitcoinjs-lib|ecpair|tiny-secp256k1|jsrsasign|node-forge|sshpk|jsonwebtoken|jose|python-jose|pyjwt|paramiko|pycryptodome|cryptography|pynacl|coincurve|eth-keys|k256|p256|ring|openssl|rsa|ecdsa|bcprov[\w-]*|bouncycastle[\w.]*|java-jwt|web3j|go-ethereum|btcec|edwards25519|golang-jwt|NSec[\w.]*|Nethereum[\w.]*|@solana\/web3\.js|@noble\/(?:secp256k1|ed25519|curves)|firebase\/php-jwt|ethereumjs)(?:["'\s=:,<\[\]/]|$)/i,
+    re: /(?:^|[@/"'\s=:,>])(?:elliptic|tweetnacl|ethers|web3|bitcoinjs-lib|ecpair|tiny-secp256k1|jsrsasign|node-forge|sshpk|jsonwebtoken|jose|python-jose|pyjwt|paramiko|pycryptodome|cryptography|pynacl|coincurve|eth-keys|k256|p256|ring|openssl|rsa|ecdsa|bcprov[\w-]*|bouncycastle[\w.]*|java-jwt|web3j|go-ethereum|btcec|edwards25519|golang-jwt|NSec[\w.]*|Nethereum[\w.]*|@solana\/web3\.js|@noble\/(?:secp256k1|ed25519|curves)|firebase\/php-jwt|ethereumjs)(?:["'\s=:,<>~!;(\[\]/]|$)/i,
     why: 'A declared dependency whose purpose is RSA, ECDSA, EdDSA, secp256k1 or Diffie-Hellman. This is an inventory entry about the library, not a claim that your own call sites use it: the primitive lives in the dependency and travels with your build.' },
 ];
 
@@ -356,9 +370,97 @@ const UNDER_REVIEW = [
   // nistQuantum y classical se emiten por la misma razon que en RESISTANT (un entero ausente se lee
   // como 0 tras un viaje por protobuf). Se declara el MINIMO de la familia: Falcon-512, nivel I.
   { id: 'fn-dsa', name: 'FN-DSA / Falcon (FIPS 206 draft)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
-    nistQuantum: 1, classical: 128, status: 'en-revision', advisory: ADVISORY_FN_DSA,
+    nistQuantum: 1, classical: 128, status: 'en-revision', slug: 'under-review', label: 'under review', advisory: ADVISORY_FN_DSA,
     re: /(?<![A-Za-z])(?:Falcon[-_ ]?(?:padded[-_]?)?(?:512|1024)(?![0-9])|FN[-_]?DSA(?![A-Za-z])|fips[-_ ]?206(?![0-9])|pqcrypto[-_.]falcon|pqc\.crypto\.falcon)/i },
 ];
+
+/**
+ * Cuarto estado (v1.7): `pre-standard` («pre-standard, migrate»). Implementaciones de la ronda 3 de
+ * CRYSTALS-Kyber y CRYSTALS-Dilithium, NO de FIPS 203 (ML-KEM) ni FIPS 204 (ML-DSA). Los estandares
+ * finales cambiaron los algoritmos (FIPS 203 Apendice C, FIPS 204 Apendice D), asi que sus claves,
+ * textos cifrados y firmas no interoperan con ML-KEM/ML-DSA. Hasta v1.6 `pqcrypto-kyber` casaba con
+ * la regla de ML-KEM y salia como «ya resistente»: era decir FIPS 203 de algo que no lo es.
+ *
+ * Solo nombres INEQUIVOCOS de ronda 3: crates/paquetes que implementan la ronda 3 con ese nombre
+ * (pqcrypto-kyber, pqc_kyber, pqcrypto-dilithium, pqc_dilithium, crystals-kyber[-js],
+ * crystals-dilithium, kyberlib, los paquetes kem/kyber y sign/dilithium de CIRCL) y el grupo TLS
+ * borrador X25519Kyber768Draft00. `Kyber768` o `Dilithium3` a secas siguen contando como la familia
+ * ML-KEM / ML-DSA porque mucha gente los usa como alias informal: no se sabe cual es, y no se adivina.
+ * Igual que `en-revision`: aviso que no suma a `findings`, ni a la insignia, ni a la linea base.
+ */
+const ADVISORY_PRE_STANDARD = {
+  en: 'Pre-standard, migrate: a CRYSTALS-Kyber/Dilithium round-3 implementation, not FIPS 203 ML-KEM / FIPS 204 ML-DSA. The final standards changed the algorithms (FIPS 203 Appendix C, FIPS 204 Appendix D), so keys, ciphertexts and signatures do not interoperate with ML-KEM/ML-DSA. Migrate to a FIPS 203/204 implementation. An advisory, not counted as a finding.',
+  es: 'Pre-estándar, migrar: implementación de la ronda 3 de CRYSTALS-Kyber/Dilithium, no de ML-KEM (FIPS 203) ni ML-DSA (FIPS 204). Los estándares finales cambiaron los algoritmos (FIPS 203 Apéndice C, FIPS 204 Apéndice D) y no interoperan. Migrar a una implementación FIPS 203/204.',
+  links: [
+    'https://doi.org/10.6028/NIST.FIPS.203',
+    'https://doi.org/10.6028/NIST.FIPS.204',
+  ],
+};
+const PRE_STANDARD = [
+  { id: 'kyber-round3', name: 'CRYSTALS-Kyber round 3 (pre-standard, not ML-KEM)', primitive: 'kem', fns: ['encapsulate', 'decapsulate', 'keygen'],
+    nistQuantum: 3, classical: 192, status: 'pre-standard', slug: 'pre-standard', label: 'pre-standard, migrate', advisory: ADVISORY_PRE_STANDARD,
+    re: /(?<![A-Za-z0-9])(?:pqcrypto[-_]kyber|pqc[-_]kyber|crystals[-_]kyber(?:[-_]js)?|kyber[-_]crystals|kyberlib|circl\/kem\/kyber|X25519Kyber768(?:Draft00)?)(?![A-Za-z])/i },
+  { id: 'dilithium-round3', name: 'CRYSTALS-Dilithium round 3 (pre-standard, not ML-DSA)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 3, classical: 192, status: 'pre-standard', slug: 'pre-standard', label: 'pre-standard, migrate', advisory: ADVISORY_PRE_STANDARD,
+    re: /(?<![A-Za-z0-9])(?:pqcrypto[-_]dilithium|pqc[-_]dilithium|crystals[-_]dilithium(?:[-_]js)?|dilithium[-_]crystals|circl\/sign\/dilithium)(?![A-Za-z])/i },
+];
+UNDER_REVIEW.push(...PRE_STANDARD);
+
+/**
+ * Lineas de METADATOS de un manifiesto (v1.7). La regla de dependencias casaba la palabra
+ * «cryptography» dentro de `description = "Fast cryptography for…"` de un Cargo.toml, o en un
+ * clasificador `Topic :: Security :: Cryptography` de pyproject: eso no es una dependencia
+ * declarada, es prosa. Se excluyen, SOLO para la regla de dependencias, las claves de metadatos
+ * (descripcion, palabras clave, categorias, clasificadores, autores, enlaces, licencia) en TOML,
+ * JSON, YAML, mix.exs y XML, incluidos sus valores multilinea (arrays, cadenas de triple comilla,
+ * bloques YAML indentados, `<description>…</description>`). `name` NO se excluye: en Cargo.lock y
+ * poetry.lock `name = "ring"` es justo como se declara una dependencia resuelta.
+ */
+const META_KEY_RE = /^\s*["']?(?:description|summary|keywords|categories|classifiers|tags|readme|homepage|repository|documentation|authors?|maintainers?|contributors|license(?:[-_]file)?|about|title|display[-_]?name|long[-_]description|funding|bugs)["']?\s*[:=]/i;
+const META_XML_RE = /<(description|summary|title|tags|packageTags|packageDescription|authors|releaseNotes|copyright|name|url|PackageProjectUrl|Product|Company)\b[^>]*>/i;
+const TRIPLE_Q = /"""|'''/g;
+function manifestMetadataLines(lines) {
+  const skip = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const x = line.match(META_XML_RE);
+    if (x) {
+      skip.add(i);
+      const close = new RegExp(`</${x[1]}\\s*>`, 'i');
+      if (!close.test(line) && !/\/>\s*$/.test(line)) {
+        let j = i + 1;
+        for (; j < lines.length && j < i + 200; j++) { skip.add(j); if (close.test(lines[j])) break; }
+        i = j;
+      }
+      continue;
+    }
+    if (!META_KEY_RE.test(line)) continue;
+    skip.add(i);
+    const rest = line.replace(META_KEY_RE, '');
+    let end = null;
+    if (/^\s*(?:"""|''')/.test(rest) && (rest.match(TRIPLE_Q) || []).length < 2) end = /"""|'''/;
+    else if (/^\s*[[{(]/.test(rest) && !/[\]})]\s*,?\s*(?:#.*)?$/.test(rest)) end = /[\]})]/;
+    if (end) {
+      let j = i + 1;
+      for (; j < lines.length && j < i + 500; j++) { skip.add(j); if (end.test(lines[j])) break; }
+      i = j;
+      continue;
+    }
+    // YAML: `description: |`, `>-`, o una clave sin valor seguida de una lista indentada.
+    if (/^\s*(?:[|>][-+]?\s*)?(?:#.*)?$/.test(rest)) {
+      const ind = line.match(/^\s*/)[0].length;
+      let j = i + 1;
+      for (; j < lines.length; j++) {
+        const l = lines[j];
+        if (!l.trim()) { skip.add(j); continue; }
+        const li = l.match(/^\s*/)[0].length;
+        if (li > ind || (li === ind && /^\s*-\s/.test(l))) skip.add(j); else break;
+      }
+      i = j - 1;
+    }
+  }
+  return skip;
+}
 
 /** Nombres de manifiesto, como EXPRESIÓN. El conjunto anterior guardaba la cadena literal
  *  '*.csproj' y se consultaba con Set.has(nombreDeArchivo), así que el comodín era código muerto y
@@ -706,7 +808,8 @@ for (const f of files) {
   const base = path.basename(f);
   const ext = path.extname(f).toLowerCase();
   const isManifest = MANIFEST_RE.test(base);
-  const isDoc = DOC_EXT.has(ext);
+  // requirements*.txt es un manifiesto aunque su extension sea de documento: sus lineas son dependencias declaradas.
+  const isDoc = DOC_EXT.has(ext) && !isManifest;
   const isTestPath = TEST_PATH.test(rel);
   const lines = text.split('\n');
 
@@ -738,6 +841,7 @@ for (const f of files) {
   // (PowerShell, .gitlab-ci.yml, action.yml, tox.ini, os.system, execSync, Taskfile, Jenkins, compose...):
   // cualquier otro archivo se escanea entero, como en v1.5.0, y un bloque PEM fabricado no esconde nada.
   const pemSkip = !PEM_SKIP_FILE(base) || !text.includes('-----BEGIN ') ? new Set() : pemBodyRanges(lines);
+  const metaSkip = isManifest ? manifestMetadataLines(lines) : null;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (pemSkip.has(i)) continue;
@@ -755,7 +859,7 @@ for (const f of files) {
     const kindAt = (idx) => (negated ? 'negated' : isDoc ? 'doc' : inComment(idx) ? 'comment' : isTestPath ? 'test' : 'code');
 
     for (const v of VULNERABLE) {
-      if (v.manifestOnly && !isManifest) continue;
+      if (v.manifestOnly && (!isManifest || metaSkip.has(i))) continue;
       const ms = [...line.matchAll(asGlobal(v.re))];
       if (!ms.length) continue;
       if (!found.has(v.id)) {
@@ -775,8 +879,13 @@ for (const f of files) {
         else e.truncated = true;
       }
     }
+    // Un crate de ronda 3 (pqcrypto-kyber) contiene «kyber»: no puede contar ademas como ML-KEM.
+    const preSpans = [];
+    for (const p of PRE_STANDARD) for (const m of line.matchAll(asGlobal(p.re))) preSpans.push([m.index, m.index + m[0].length]);
     for (const r of RESISTANT) {
-      const ms = [...line.matchAll(asGlobal(r.re))];
+      // En una linea que ya nombra un crate de ronda 3, sus modulos (`pqcrypto_kyber::kyber768`) tampoco son ML-KEM.
+      const ms = [...line.matchAll(asGlobal(r.re))].filter((m) => !preSpans.some(([a, b]) => m.index >= a && m.index < b)
+        && !(preSpans.length && /kyber|dilithium/i.test(m[0])));
       if (!ms.length) continue;
       if (!resistant.has(r.id)) resistant.set(r.id, { def: r, name: r.name, count: 0 });
       resistant.get(r.id).count += ms.length;
@@ -830,6 +939,12 @@ if (CALENDAR) {
 }
 /** Certificados con clave P-256: aviso, no hallazgo. null si el repositorio no tiene ninguno. */
 const certSum = CERTS ? CERTS.mod.summarize(CERTS.map, CERTS.stats) : null;
+/** Sondeo TLS: despues del barrido, antes de componer el CBOM. Un host caido es una fila con error. */
+if (TLSP) {
+  const t = Number(process.env.PQC_TLS_TIMEOUT_MS);
+  TLSP.rows = await TLSP.mod.probeAll(TLSP.endpoints, { timeoutMs: Number.isFinite(t) && t > 0 ? Math.min(t, 60000) : undefined,
+    useOpenssl: process.env.PQC_TLS_NO_OPENSSL !== '1' });
+}
 /** Mapa de avisos: que evidencia de este escaneo existe, por identificador. */
 let advisoryEval = null;
 if (ADVISORIES) {
@@ -927,6 +1042,7 @@ const cbom = {
       ...(calendarEval ? CALENDAR.mod.cbomProperties(calendarEval) : []),
       ...(advisoryEval ? ADVISORIES.mod.cbomProperties(advisoryEval) : []),
       ...(certSum ? CERTS.mod.cbomMetadata(certSum) : []),
+      ...(TLSP ? TLSP.mod.cbomMetadata(TLSP.rows) : []),
     ],
   },
   components: [
@@ -979,14 +1095,14 @@ const cbom = {
     // que ningun consumidor tenga que inferirlos. No suma a `occurrences_total` ni a nada mas.
     ...[...review.entries()].map(([id, e]) => ({
       type: 'cryptographic-asset',
-      'bom-ref': `crypto/under-review/${id}`,
+      'bom-ref': `crypto/${e.def.slug}/${id}`,
       name: e.name,
       cryptoProperties: assetBase(e.def),
       evidence: { occurrences: e.hits.map((h) => ({ location: h.file, line: h.line })) },
       properties: [
         { name: 'fractalai:quantum_vulnerable', value: 'false' },
         { name: 'fractalai:status', value: e.def.status },
-        { name: 'fractalai:status_label', value: 'under review' },
+        { name: 'fractalai:status_label', value: e.def.label },
         { name: 'fractalai:advisory', value: e.def.advisory.en },
         { name: 'fractalai:advisory_es', value: e.def.advisory.es },
         { name: 'fractalai:advisory_sources', value: e.def.advisory.links.join(' ') },
@@ -1001,6 +1117,8 @@ const cbom = {
     })),
     // Certificados con clave ECDSA P-256 (CA: aviso de la politica de Chrome; hoja: informativo).
     ...(certSum ? CERTS.mod.cbomComponents(certSum) : []),
+    // Sondeo TLS: un activo `protocol` por endpoint y su certificado hoja. Informativo.
+    ...(TLSP ? TLSP.mod.cbomComponents(TLSP.rows) : []),
   ],
 };
 
@@ -1062,14 +1180,14 @@ function buildSarif() {
   const advised = [...review.values()].filter((e) => e.code > 0);
   for (const e of advised) {
     rules.push({
-      id: `pqc/${e.def.id}-under-review`,
-      name: `UnderReview${e.def.id.replace(/[^a-z0-9]/gi, '')}`,
-      shortDescription: { text: `${e.name} is under review (advisory, not a finding)` },
+      id: `pqc/${e.def.id}-${e.def.slug}`,
+      name: `${e.def.slug === 'under-review' ? 'UnderReview' : 'PreStandard'}${e.def.id.replace(/[^a-z0-9]/gi, '')}`,
+      shortDescription: { text: `${e.name} is ${e.def.label} (advisory, not a finding)` },
       fullDescription: { text: e.def.advisory.en },
       help: {
         text: `${e.def.advisory.en}\n\nSources: ${e.def.advisory.links.join(' ')}\n\nThis advisory does not change the finding count, the badge, the baseline or any gate.`,
         markdown: [
-          `**${e.name}: under review**`, '',
+          `**${e.name}: ${e.def.label}**`, '',
           e.def.advisory.en, '',
           ...e.def.advisory.links.map((l) => `- ${l}`), '',
           '_Advisory only: it does not change the finding count, the badge, the baseline or any gate._',
@@ -1087,12 +1205,12 @@ function buildSarif() {
   for (const e of advised) {
     for (const h of e.hits) {
       results.push({
-        ruleId: `pqc/${e.def.id}-under-review`,
+        ruleId: `pqc/${e.def.id}-${e.def.slug}`,
         level: 'note',
         message: { text: `${e.name}: ${e.def.advisory.en}` },
         locations: [{ physicalLocation: { artifactLocation: { uri: h.file, uriBaseId: 'SRCROOT' }, region: { startLine: h.line } } }],
         partialFingerprints: {
-          pqcFamilyFile: crypto.createHash('sha256').update(`${e.def.id}-under-review ${h.file}`).digest('hex').slice(0, 32),
+          pqcFamilyFile: crypto.createHash('sha256').update(`${e.def.id}-${e.def.slug} ${h.file}`).digest('hex').slice(0, 32),
         },
       });
     }
@@ -1241,7 +1359,21 @@ function buildReport() {
     L.push('', 'Reported so the inventory is not one-sided: a migration plan that ignores what is already done wastes effort re-doing it.', '');
   }
 
-  const advisedR = [...review.values()].filter((e) => e.code > 0);
+  const advisedR = [...review.values()].filter((e) => e.code > 0 && e.def.slug === 'under-review');
+  const preStd = [...review.values()].filter((e) => e.code > 0 && e.def.slug === 'pre-standard');
+  if (preStd.length) {
+    L.push('## Pre-standard, migrate (advisory, not counted)', '');
+    L.push('Round-3 CRYSTALS-Kyber/Dilithium implementations. They are **not** FIPS 203/204 and are **not** counted as already quantum-resistant. They change no count, badge, baseline or gate above.', '');
+    for (const e of preStd) {
+      L.push(`### ${e.name}`, '', e.def.advisory.en, '');
+      L.push('Sources:', '');
+      for (const l of e.def.advisory.links) L.push(`- ${l}`);
+      L.push('', 'Locations:', '');
+      for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
+      if (e.code > e.hits.length) L.push(`- … ${e.code - e.hits.length} more occurrence(s) not listed individually`);
+      L.push('');
+    }
+  }
   if (advisedR.length) {
     L.push('## Under review (advisory, not counted)', '');
     L.push('Post-quantum schemes whose status is still open. They are **not** reported as vulnerable, and they change no count, badge, baseline or gate above. They are listed so the decision to rely on them is taken knowingly.', '');
@@ -1257,6 +1389,7 @@ function buildReport() {
   }
 
   if (certSum) L.push(CERTS.mod.renderMarkdown(certSum));
+  if (TLSP) L.push(TLSP.mod.renderMarkdown(TLSP.rows));
 
   if (totalAside) {
     L.push('## Mentions deliberately not counted', '');
@@ -1505,7 +1638,7 @@ if (resistant.size) {
 }
 for (const [, e] of review) {
   if (e.code === 0) continue;
-  console.log(dim(`  Under review (advisory, changes no count): ${e.name} — ${e.code} occurrence(s) in code`));
+  console.log(dim(`  ${e.def.slug === 'under-review' ? 'Under review' : 'Pre-standard, migrate'} (advisory, changes no count): ${e.name} — ${e.code} occurrence(s) in code`));
   console.log(dim(`      ${e.def.advisory.en}`));
   for (const h of e.hits.slice(0, 3)) console.log(dim(`      ${clean(h.file)}:${h.line}`));
   console.log('');
@@ -1539,6 +1672,7 @@ if (profileEval) {
 if (calendarEval) { for (const l of CALENDAR.mod.logLines(calendarEval)) console.log(l); console.log(''); }
 if (advisoryEval) { for (const l of ADVISORIES.mod.logLines(advisoryEval)) console.log(l); console.log(''); }
 if (certSum) { for (const l of CERTS.mod.logLines(certSum)) console.log(dim(l)); console.log(''); }
+if (TLSP) { for (const l of TLSP.mod.logLines(TLSP.rows)) console.log(dim(l)); console.log(''); }
 console.log(dim('  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.'));
 console.log(dim(SEAL
   ? '  This inventory is free and ran entirely in your runner. seal: true, so a redacted copy is sent next.'
@@ -1570,6 +1704,10 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
     'fractalai:cannot_know', 'fractalai:validity_unreadable', 'fractalai:certificate_id']);
   const isGeneratedProp = (n) => GENERATED_PROPS.has(n) || n.startsWith('fractalai:profile:') || n.startsWith('fractalai:advisory_map:');
   const copy = JSON.parse(JSON.stringify(doc));
+  // El sondeo TLS nombra la infraestructura del usuario (hosts, certificados de produccion): no sale
+  // del runner. Se quita entero de la copia que se transmite; el CBOM local lo conserva.
+  copy.components = (copy.components || []).filter((c) => !String(c['bom-ref'] || '').startsWith('crypto/tls-'));
+  if (copy.metadata && Array.isArray(copy.metadata.properties)) copy.metadata.properties = copy.metadata.properties.filter((p) => p.name !== 'fractalai:tls_probe');
   let removed = 0; let certNames = 0; let withheld = 0;
   // Keyed with a random per-run salt that never leaves the runner (red team round 7, R7-1): an unsalted
   // hash of `CN=db` is a dictionary lookup, and a certificate's SHA-256 fingerprint is a crt.sh lookup that
@@ -1793,13 +1931,14 @@ if (sum) {
            ...baselineReport.worse.map((w) => `| ${mdCell(w.name)} | ${w.from} | ${w.to} | **+${w.to - w.from}** |`),
            ...baselineReport.better.map((b) => `| ${mdCell(b.name)} | ${b.from} | ${b.to} | −${b.from - b.to} |`)]
         : ['No change in any algorithm family.'])] : []),
-    ...[...review.values()].filter((e) => e.code > 0).flatMap((e) => ['', `**Under review (advisory, not counted):** ${e.name}, ${e.code} occurrence(s). ${e.def.advisory.en}`]),
+    ...[...review.values()].filter((e) => e.code > 0).flatMap((e) => ['', `**${e.def.slug === 'under-review' ? 'Under review' : 'Pre-standard, migrate'} (advisory, not counted):** ${e.name}, ${e.code} occurrence(s). ${e.def.advisory.en}`]),
     ...(totalAside ? ['', `${totalAside} further mentions in comments, documentation, test material or in lines that forbid the algorithm. Listed in the CBOM, not counted here.`] : []),
     ...(coverageNotes.length ? ['', `Coverage limits: ${coverageNotes.join('; ')}`] : []),
     ...(profileEval ? ['', PROFILES.mod.renderMarkdown(profileEval, { heading: '###' })] : []),
     ...(calendarEval ? ['', CALENDAR.mod.renderMarkdown(calendarEval, { heading: '###' })] : []),
     ...(advisoryEval ? ['', ADVISORIES.mod.renderMarkdown(advisoryEval, { heading: '###' })] : []),
     ...(certSum ? ['', CERTS.mod.renderMarkdown(certSum, { heading: '###' })] : []),
+    ...(TLSP ? ['', TLSP.mod.renderMarkdown(TLSP.rows, { heading: '###' })] : []),
     '',
     ...(codeFamilies ? ['| Algorithm | Occurrences | Lines | Why it matters |', '|---|---:|---:|---|',
       ...[...found.values()].filter((e) => codeOf(e) > 0).map((e) => `| ${e.name} | ${codeOf(e)} | ${e.codeLines} | ${e.why} |`)] : ['No vulnerable primitives matched in code (not a proof of absence).']),

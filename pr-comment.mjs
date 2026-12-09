@@ -67,12 +67,12 @@ function familiesFromCbom() {
     // afirmar. Se separa por `fractalai:status`.
     const resistant = (doc.components || [])
       .filter((c) => prop(c, 'fractalai:quantum_vulnerable') === 'false')
-      .filter((c) => prop(c, 'fractalai:status') !== 'en-revision')
+      .filter((c) => !['en-revision', 'pre-standard'].includes(prop(c, 'fractalai:status')))
       .map((c) => c.name);
     const review = (doc.components || [])
-      .filter((c) => prop(c, 'fractalai:status') === 'en-revision')
+      .filter((c) => ['en-revision', 'pre-standard'].includes(prop(c, 'fractalai:status')))
       .filter((c) => Number(prop(c, 'fractalai:occurrences') || 0) > 0)
-      .map((c) => ({ name: c.name, advisory: prop(c, 'fractalai:advisory') || '', sources: (prop(c, 'fractalai:advisory_sources') || '').split(' ').filter(Boolean) }));
+      .map((c) => ({ name: c.name, label: prop(c, 'fractalai:status') === 'pre-standard' ? 'Pre-standard, migrate' : 'Under review', advisory: prop(c, 'fractalai:advisory') || '', sources: (prop(c, 'fractalai:advisory_sources') || '').split(' ').filter(Boolean) }));
     const limits = (doc.metadata?.properties || []).find((p) => p.name === 'fractalai:coverage_limits')?.value || '';
     // Perfiles nacionales (v1.4.0): solo existen si el pase se corrio con `profile`. Sin ellos el
     // comentario es exactamente el de v1.3.0.
@@ -157,7 +157,7 @@ if (resistant.length) lines.push('', `Already quantum-resistant here: ${resistan
 
 for (const r of review) {
   const links = r.sources.map((u, i) => `[${i + 1}](${u})`).join(' ');
-  lines.push('', `> **Under review (advisory, not counted):** ${r.name}. ${r.advisory}${links ? ` Sources: ${links}` : ''}`);
+  lines.push('', `> **${r.label} (advisory, not counted):** ${r.name}. ${r.advisory}${links ? ` Sources: ${links}` : ''}`);
 }
 
 if (profiles.length) {

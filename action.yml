@@ -130,6 +130,21 @@ inputs:
     required: false
     default: ''
 
+  tls-endpoints:
+    description: >-
+      Optional TLS probe. A comma- or newline-separated list of host:port (IPv6 as [addr]:port, at
+      most 32). For each one, and for no other host, the scanner makes one read-only TLS handshake
+      and records the negotiated TLS version, the key exchange group (hybrid post-quantum such as
+      X25519MLKEM768, pre-standard Kyber draft, or classical), the certificate signature algorithm,
+      key type and expiry, as cryptographic assets in the CBOM. The group depends on what the client
+      can offer: Node 26+ offers and names ML-KEM groups; otherwise `openssl s_client` (OpenSSL 3.5+)
+      is used when it is on the PATH; if neither can offer a post-quantum group the result is
+      reported as undetermined, never as classical. Unreachable hosts are listed with their error and
+      do not fail the scan. Informational: never adds to findings, the badge, the baseline or any
+      gate. Empty (the default) probes nothing and changes no output.
+    required: false
+    default: ''
+
   token:
     description: 'Token used only for uploading SARIF and posting the pull-request comment. Defaults to the job token.'
     required: false
@@ -161,7 +176,7 @@ outputs:
     description: 'Only with `calendar: true`: days from the date of the scan (or calendar-as-of) to the earliest calendar date that applies to a family found in code, in any class of system. Negative once it has passed; empty when nothing applies.'
     value: ${{ steps.scan.outputs.calendar-earliest-days }}
   advisories:
-    description: 'Number of post-quantum algorithm families found in code whose status is under review (today: FN-DSA / Falcon). An advisory only: it never adds to findings, the badge, the baseline or any gate.'
+    description: 'Number of post-quantum algorithm families found in code whose status is under review (today: FN-DSA / Falcon) or pre-standard (CRYSTALS-Kyber/Dilithium round-3 implementations, not FIPS 203/204). An advisory only: it never adds to findings, the badge, the baseline or any gate.'
     value: ${{ steps.scan.outputs.advisories }}
   p256-ca-certificates:
     description: 'Only when the repository contains X.509 certificates: number of distinct CA certificates (basicConstraints cA=TRUE) with an ECDSA P-256 key, which the Chrome Root Program (2026-12-03) plans to block in chains to its root store from 2027-03-15. Whether a certificate is served in such a chain cannot be known from a repository scan. An advisory only: it never adds to findings, the badge, the baseline or any gate.'
@@ -194,6 +209,7 @@ runs:
         PQC_CALENDAR: ${{ inputs.calendar }}
         PQC_CALENDAR_AS_OF: ${{ inputs.calendar-as-of }}
         PQC_ADVISORY: ${{ inputs.advisory }}
+        PQC_TLS_ENDPOINTS: ${{ inputs.tls-endpoints }}
       run: node "$PQC_ACTION_PATH/scan.mjs"
 
     # Subida a code scanning por la API y no con github/codeql-action/upload-sarif, por una razón

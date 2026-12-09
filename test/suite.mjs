@@ -2282,6 +2282,178 @@ srv.listen(0, '127.0.0.1', () => {
   assert(!cap.bodies[0].includes('[withheld]'), `the tool's own values were withheld: ${(cap.bodies[0].match(/.{60}\[withheld\]/g) || []).join(' | ')}`);
 });
 
+
+// ───────────────────── v1.7: dependency metadata, round-3 crates, TLS probe ─────────────────────
+const compOf = (doc, ref) => doc.components.find((c) => c['bom-ref'] === ref);
+const propOf = (c, n) => (c?.properties || []).find((p) => p.name === n)?.value;
+
+check('v1.7: "cryptography" in a manifest description, keywords, categories or classifiers is not a dependency', () => {
+  const d = fixture('v17-meta', {
+    'Cargo.toml': '[package]\nname = "mylib"\ndescription = "Fast cryptography for embedded devices"\nkeywords = [\n  "cryptography",\n  "embedded",\n]\ncategories = ["cryptography"]\nreadme = """\nA cryptography crate.\n"""\n\n[dependencies]\nserde = "1"\n',
+    'py/pyproject.toml': '[project]\nname = "x"\ndescription = "cryptography helpers"\nclassifiers = [\n  "Topic :: Security :: Cryptography",\n]\ndependencies = ["requests"]\n',
+    'js/package.json': '{\n  "name": "x",\n  "description": "Tiny cryptography toolkit",\n  "keywords": [\n    "cryptography",\n    "openssl"\n  ],\n  "dependencies": { "left-pad": "1.0.0" }\n}\n',
+    'java/pom.xml': '<project>\n  <name>cryptography utils</name>\n  <description>\n    Wraps cryptography\n  </description>\n</project>\n',
+    'dart/pubspec.yaml': 'name: x\ndescription: >-\n  cryptography\n  helpers\ndependencies:\n  http: ^1.0.0\n',
+  });
+  const r = run([`--path=${d}`, '--output=v17-meta.json']);
+  assert(r.code === 0, `exit ${r.code}`);
+  const dep = compOf(cbom('v17-meta.json'), 'crypto/vulnerable/dependency');
+  assert(!dep, `prose in manifest metadata was reported as a dependency: ${JSON.stringify(dep?.evidence)}`);
+});
+
+check('v1.7: real dependency declarations are still found next to metadata (Cargo, Cargo.lock, pyproject, package.json, requirements)', () => {
+  const d = fixture('v17-deps', {
+    'Cargo.toml': '[package]\nname = "w"\ndescription = "cryptography wallet"\n\n[dependencies]\nring = "0.17"\n',
+    'Cargo.lock': '[[package]]\nname = "ring"\nversion = "0.17.8"\n',
+    'py/pyproject.toml': '[project]\nname = "x"\nkeywords = ["cryptography"]\ndependencies = [\n  "cryptography>=42",\n]\n',
+    'js/package.json': '{\n  "name": "x",\n  "description": "uses jose",\n  "dependencies": { "jose": "5.0.0" }\n}\n',
+    'req/requirements.txt': 'cryptography==42.0.5\n',
+  });
+  run([`--path=${d}`, '--output=v17-deps.json']);
+  const dep = compOf(cbom('v17-deps.json'), 'crypto/vulnerable/dependency');
+  const locs = (dep?.evidence?.occurrences || []).map((o) => `${o.location}:${o.line}`).sort();
+  const want = ['Cargo.lock:2', 'Cargo.toml:6', 'js/package.json:4', 'py/pyproject.toml:5', 'req/requirements.txt:1'];
+  assert(JSON.stringify(locs) === JSON.stringify(want), `dependency locations ${JSON.stringify(locs)}, want ${JSON.stringify(want)}`);
+});
+
+check('v1.7: CRYSTALS round-3 crates are "pre-standard, migrate", not ML-KEM/ML-DSA, and change no count', () => {
+  const d = fixture('v17-r3', {
+    'Cargo.toml': '[dependencies]\npqcrypto-kyber = "0.8"\npqc_dilithium = "0.2"\nml-kem = "0.2"\n',
+    'src/lib.rs': 'use pqcrypto_kyber::kyber768;\nconst G: &str = "X25519Kyber768Draft00";\n',
+    'js/package.json': '{ "dependencies": { "crystals-kyber-js": "1.1.0" } }\n',
+  });
+  const r = run([`--path=${d}`, '--output=v17-r3.json', '--sarif=v17-r3.sarif', '--report=v17-r3.md', '--badge=v17-r3b.json']);
+  assert(r.code === 0, `exit ${r.code}`);
+  const doc = cbom('v17-r3.json');
+  const k = compOf(doc, 'crypto/pre-standard/kyber-round3');
+  const dl = compOf(doc, 'crypto/pre-standard/dilithium-round3');
+  assert(k && dl, `round-3 components missing: ${doc.components.map((c) => c['bom-ref']).join(', ')}`);
+  assert(propOf(k, 'fractalai:status') === 'pre-standard' && propOf(k, 'fractalai:status_label') === 'pre-standard, migrate', 'wrong status/label');
+  assert(propOf(k, 'fractalai:occurrences') === '4' && propOf(dl, 'fractalai:occurrences') === '1', `occurrences kyber=${propOf(k, 'fractalai:occurrences')} dilithium=${propOf(dl, 'fractalai:occurrences')}`);
+  assert(propOf(k, 'fractalai:counts_toward_findings') === 'false', 'pre-standard counts toward findings');
+  // ml-kem only from the real FIPS 203 crate line; no ML-DSA at all (only round-3 dilithium is present).
+  assert(propOf(compOf(doc, 'crypto/resistant/ml-kem'), 'fractalai:occurrences') === '1', `ml-kem counted round-3 names: ${propOf(compOf(doc, 'crypto/resistant/ml-kem'), 'fractalai:occurrences')}`);
+  assert(!compOf(doc, 'crypto/resistant/ml-dsa'), 'pqc_dilithium was counted as ML-DSA (FIPS 204)');
+  const total = doc.metadata.properties.find((p) => p.name === 'fractalai:occurrences_total').value;
+  assert(total === '0', `findings changed: ${total}`);
+  const sarif = JSON.parse(fs.readFileSync(path.join(WORK, 'v17-r3.sarif'), 'utf8'));
+  assert(sarif.runs[0].tool.driver.rules.some((x) => x.id === 'pqc/kyber-round3-pre-standard'), 'no SARIF rule for pre-standard');
+  assert(sarif.runs[0].results.every((x) => x.level === 'note'), 'pre-standard is not a note-level advisory');
+  assert(/## Pre-standard, migrate \(advisory, not counted\)/.test(fs.readFileSync(path.join(WORK, 'v17-r3.md'), 'utf8')), 'report has no pre-standard section');
+  const c = spawnSync(process.execPath, [path.join(ACTION, 'pr-comment.mjs')], { encoding: 'utf8',
+    env: { ...process.env, GH_TOKEN: 'x', REPO: 'o/r', PR: '1', FINDINGS: '0', PQC_COMMENT_DRY_RUN: '1', CBOM: path.join(WORK, 'v17-r3.json') } });
+  assert(/Pre-standard, migrate \(advisory, not counted\):\*\* CRYSTALS-Kyber round 3/.test(c.stdout), `PR comment lacks the pre-standard line: ${c.stdout.slice(0, 400)}`);
+  assert(!/resistant[^\n]*CRYSTALS/i.test(c.stdout), 'PR comment lists a round-3 crate as resistant');
+});
+
+check('v1.7: bare Kyber768 / Dilithium3 names stay in the ML-KEM / ML-DSA families (ambiguous, not guessed)', () => {
+  const d = fixture('v17-bare', { 'a.ts': 'const a = "Kyber768", b = "Dilithium3";\n' });
+  run([`--path=${d}`, '--output=v17-bare.json']);
+  const doc = cbom('v17-bare.json');
+  assert(compOf(doc, 'crypto/resistant/ml-kem') && compOf(doc, 'crypto/resistant/ml-dsa'), 'bare names lost');
+  assert(!doc.components.some((c) => c['bom-ref'].startsWith('crypto/pre-standard/')), 'bare names reported as pre-standard');
+});
+
+const TLSM = await import(new URL('../tls-probe.mjs', import.meta.url).href);
+
+check('v1.7 TLS: tls-endpoints is validated; a malformed list exits 2 and contacts nothing', () => {
+  for (const bad of ['https://example.com', 'example.com', 'example.com:0', 'example.com:70000', '[::1', 'a..b:443', 'x:443;rm -rf /']) {
+    assert((() => { try { TLSM.parseEndpoints(bad); return false; } catch { return true; } })(), `accepted ${bad}`);
+  }
+  const ok = TLSM.parseEndpoints('a.example:443, [::1]:8443\nb.example:443 a.example:443');
+  assert(JSON.stringify(ok.map((e) => e.label)) === JSON.stringify(['a.example:443', '[::1]:8443', 'b.example:443']), `parsed ${JSON.stringify(ok)}`);
+  const d = fixture('v17-tlsbad', { 'a.js': 'x\n' });
+  const r = run([`--path=${d}`, '--output=v17-tlsbad.json', '--tls-endpoints=https://example.com']);
+  assert(r.code === 2 && /tls-endpoints/.test(r.out) && !fs.existsSync(path.join(WORK, 'v17-tlsbad.json')), `exit ${r.code}: ${r.out.slice(0, 200)}`);
+  assert(TLSM.classifyGroup('X25519MLKEM768') === 'hybrid-pq' && TLSM.classifyGroup('SecP384r1MLKEM1024') === 'hybrid-pq'
+    && TLSM.classifyGroup('X25519Kyber768Draft00') === 'pre-standard' && TLSM.classifyGroup('X25519') === 'classical'
+    && TLSM.classifyGroup('P-256') === 'classical' && TLSM.classifyGroup('MLKEM768') === 'pq' && TLSM.classifyGroup(null) === 'undetermined', 'group classification');
+});
+
+// Mock TLS server in a driver process: spawnSync would block an in-process server.
+const tlsKey = X509.keyPair({ type: 'ec', curve: 'P-256' });
+const tlsNotAfter = new Date('2031-06-30T12:00:00Z');
+const tlsDer = X509.makeCert({ subjectCN: 'pqc-test tls', subjectKey: tlsKey, ca: false, notAfter: tlsNotAfter });
+fs.writeFileSync(path.join(WORK, 'tls-cert.pem'), X509.toPem(tlsDer));
+fs.writeFileSync(path.join(WORK, 'tls-key.pem'), tlsKey.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+const tlsDriver = path.join(WORK, 'tls-driver.mjs');
+fs.writeFileSync(tlsDriver, `import tls from 'node:tls'; import net from 'node:net'; import http from 'node:http'; import fs from 'node:fs'; import { spawn } from 'node:child_process';
+const [scan, target, out, cwd, curve, seal] = process.argv.slice(2); const bodies = []; const base = out.split(/[\\/]/).pop();
+const srv = tls.createServer({ key: fs.readFileSync(cwd + '/tls-key.pem'), cert: fs.readFileSync(cwd + '/tls-cert.pem'), ecdhCurve: curve, minVersion: 'TLSv1.3' }, (s) => s.end());
+const closed = net.createServer();
+const cap = http.createServer((q, s) => { const b = []; q.on('data', (x) => b.push(x)); q.on('end', () => { bodies.push(Buffer.concat(b).toString('utf8')); s.writeHead(402); s.end('{}'); }); });
+closed.listen(0, '127.0.0.1', () => { const dead = closed.address().port; closed.close(() => srv.listen(0, '127.0.0.1', () => cap.listen(0, '127.0.0.1', () => {
+  const eps = '127.0.0.1:' + srv.address().port + ',127.0.0.1:' + dead;
+  const env = { ...process.env, PQC_PATH: target, PQC_OUTPUT: base + '.cbom.json', PQC_REPORT: base + '.md', PQC_TLS_ENDPOINTS: eps, PQC_TLS_NO_OPENSSL: '1', PQC_TLS_TIMEOUT_MS: '4000',
+    ...(seal ? { PQC_SEAL: 'true', FRACTALAI_BASE_URL: 'http://127.0.0.1:' + cap.address().port } : {}) };
+  const c = spawn(process.execPath, [scan], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] }); let log = '';
+  c.stdout.on('data', (x) => { log += x; }); c.stderr.on('data', (x) => { log += x; });
+  c.on('close', (code) => { fs.writeFileSync(out, JSON.stringify({ code, log, eps, bodies })); srv.close(); cap.close(); });
+}))); });
+`);
+const tlsRun = (name, curve, seal = '') => {
+  const d = fixture(name, { 'a.js': 'const k = crypto.generateKeyPairSync("rsa", {});\n' });
+  const outFile = path.join(WORK, `${name}.out.json`);
+  const r = spawnSync(process.execPath, [tlsDriver, SCAN, path.join(WORK, d), outFile, WORK, curve, seal], { encoding: 'utf8', timeout: 60000 });
+  assert(r.status === 0 && fs.existsSync(outFile), `driver failed: ${(r.stderr || '').slice(0, 300)}`);
+  const res = JSON.parse(fs.readFileSync(outFile, 'utf8'));
+  return { ...res, doc: seal ? null : JSON.parse(fs.readFileSync(`${outFile}.cbom.json`, 'utf8')), md: seal ? '' : fs.readFileSync(`${outFile}.md`, 'utf8') };
+};
+const nodePq = TLSM.nodePqGroups().length > 0;
+
+check('v1.7 TLS: mock server (classical X25519) — version, group, certificate and expiry reach the CBOM; an unreachable port does not crash', () => {
+  const res = tlsRun('v17-tls-x25519', 'X25519');
+  assert(res.code === 0, `scan exit ${res.code}: ${res.log.slice(-400)}`);
+  const [live, dead] = res.eps.split(',');
+  const p = compOf(res.doc, `crypto/tls-endpoint/${live}`);
+  assert(p && p.cryptoProperties.assetType === 'protocol' && p.cryptoProperties.protocolProperties.type === 'tls' && p.cryptoProperties.protocolProperties.version === '1.3', `protocol asset: ${JSON.stringify(p)}`);
+  const g = propOf(p, 'fractalai:tls_group'); const cls = propOf(p, 'fractalai:tls_group_class');
+  // Node 26+ names the group; Node 22/24 cannot (undetermined); Node 20 cannot offer PQ (undetermined, never "classical").
+  if (nodePq && g === 'X25519') assert(cls === 'classical', `X25519 with a PQ-capable client must be classical, got ${cls}`);
+  else assert(cls === 'undetermined', `without a PQ-capable, group-naming client the class must be undetermined, got ${g}/${cls}`);
+  const certRef = propOf(p, 'fractalai:certificate_ref');
+  const cert = compOf(res.doc, certRef);
+  assert(cert && cert.cryptoProperties.certificateProperties.notValidAfter === tlsNotAfter.toISOString(), `certificate expiry: ${JSON.stringify(cert?.cryptoProperties)}`);
+  assert(propOf(cert, 'fractalai:signature_algorithm') === 'ecdsa-with-SHA256' && propOf(cert, 'fractalai:public_key') === 'ECDSA prime256v1', `cert alg/key: ${propOf(cert, 'fractalai:signature_algorithm')} / ${propOf(cert, 'fractalai:public_key')}`);
+  assert(propOf(cert, 'fractalai:quantum_vulnerable') === 'true' && propOf(cert, 'fractalai:chain_verified').startsWith('false'), 'cert flags');
+  const dp = compOf(res.doc, `crypto/tls-endpoint/${dead}`);
+  assert(dp && /ECONNREFUSED|timeout/.test(propOf(dp, 'fractalai:tls_error') || ''), `unreachable endpoint: ${JSON.stringify(dp?.properties)}`);
+  assert(res.doc.metadata.properties.find((x) => x.name === 'fractalai:occurrences_total').value === '1', 'the probe changed the finding count');
+  assert(/## TLS endpoints \(probe, informational\)/.test(res.md) && res.md.includes(live), 'report has no TLS section');
+  const refs = res.doc.components.map((c) => c['bom-ref']);
+  assert(new Set(refs).size === refs.length, 'duplicate bom-ref');
+});
+
+check('v1.7 TLS: a hybrid ML-KEM server is reported as hybrid post-quantum when this Node can offer and name it', () => {
+  if (!nodePq) { console.log('         (skipped body: this Node cannot offer ML-KEM groups)'); return; }
+  const res = tlsRun('v17-tls-hybrid', 'X25519MLKEM768');
+  assert(res.code === 0, `scan exit ${res.code}`);
+  const p = compOf(res.doc, `crypto/tls-endpoint/${res.eps.split(',')[0]}`);
+  const g = propOf(p, 'fractalai:tls_group'); const cls = propOf(p, 'fractalai:tls_group_class');
+  if (g !== 'undetermined') assert(g === 'X25519MLKEM768' && cls === 'hybrid-pq' && propOf(p, 'fractalai:quantum_vulnerable') === 'false', `got ${g}/${cls}`);
+  else assert(cls === 'undetermined' && /does not report the negotiated group/.test(propOf(p, 'fractalai:tls_notes') || ''), `got ${g}/${cls}`);
+});
+
+check('v1.7 TLS: seal never transmits the probed hosts or their certificates', () => {
+  const res = tlsRun('v17-tls-seal', 'X25519', '1');
+  assert(res.bodies.length === 1, `expected one transmitted body, got ${res.bodies.length}: ${res.log.slice(-300)}`);
+  const body = res.bodies[0];
+  assert(!body.includes('tls-endpoint') && !body.includes('tls-certificate') && !body.includes('fractalai:tls_probe') && !body.includes('pqc-test tls'), 'TLS probe data left the runner');
+});
+
+if (process.env.PQC_SUITE_LIVE === '1') {
+  check('v1.7 TLS (live, read-only, opt-in): fractalai.net.co:443 answers TLS 1.3 with a certificate that has not expired', () => {
+    const r = run(['--path=' + path.join(HERE, 'fixtures', 'resistant'), '--output=v17-live.json', '--tls-endpoints=fractalai.net.co:443']);
+    assert(r.code === 0, `exit ${r.code}`);
+    const doc = cbom('v17-live.json');
+    const p = compOf(doc, 'crypto/tls-endpoint/fractalai.net.co:443');
+    assert(propOf(p, 'fractalai:tls_version') === 'TLSv1.3', `version ${propOf(p, 'fractalai:tls_version')} ${propOf(p, 'fractalai:tls_error')}`);
+    const cert = compOf(doc, propOf(p, 'fractalai:certificate_ref'));
+    assert(cert && Number(propOf(cert, 'fractalai:days_to_expiry')) > 0, 'certificate expired or missing');
+    console.log(`         live: group ${propOf(p, 'fractalai:tls_group')} [${propOf(p, 'fractalai:tls_group_class')}] via ${propOf(p, 'fractalai:tls_group_source')}; cert ${propOf(cert, 'fractalai:signature_algorithm')}, ${propOf(cert, 'fractalai:public_key')}`);
+  });
+}
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');
