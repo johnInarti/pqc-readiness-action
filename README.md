@@ -18,8 +18,10 @@ built-ins and its own files (the national-profile module and its JSON data are l
 set `profile`), so the SHA is the entire trust boundary.
 
 ```yaml
-- uses: johnInarti/pqc-readiness-action@<full-40-char-sha>  # v1.0.0
-``` The scan writes `cbom.json` and prints an inventory in your job summary.
+- uses: johnInarti/pqc-readiness-action@44473d036cdebf57df252e3d8eb0b74eaf7b0fd7  # v1.6.0
+```
+
+The scan writes `cbom.json` and prints an inventory in your job summary.
 
 ---
 
