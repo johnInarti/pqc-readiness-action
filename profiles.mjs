@@ -59,9 +59,13 @@ export const SUBJECTS = {
   // Hybrid group names (IETF TLS / SSH code points). Split by ML-KEM level, because the guides differ
   // on the level. Pre-standard Kyber drafts (X25519Kyber768Draft00) are deliberately NOT matched:
   // they are not ML-KEM, and no guide read here lists them.
+  // `groups`: the components of each named combination, for the profiles that rate a combination by
+  // its weakest component (see `security_level` below). Only read when a profile declares one.
   'hybrid-kex-768': { label: 'Hybrid key exchange with ML-KEM-768 (X25519MLKEM768, SecP256r1MLKEM768)', use: 'kex',
+    groups: [['curve25519', 'ml-kem-768'], ['p-256', 'ml-kem-768']],
     re: /(?<![A-Za-z0-9])(?:X25519[-_]?MLKEM[-_]?768|SecP256r1[-_]?MLKEM[-_]?768|mlkem768[-_]?x25519)(?![A-Za-z0-9])/gi },
   'hybrid-kex-1024': { label: 'Hybrid key exchange with ML-KEM-1024 (SecP384r1MLKEM1024)', use: 'kex',
+    groups: [['p-384', 'ml-kem-1024']],
     re: /(?<![A-Za-z0-9])SecP384r1[-_]?MLKEM[-_]?1024(?![A-Za-z0-9])/gi },
   'ml-kem-512': { label: 'ML-KEM-512', use: 'kex', family: 'ml-kem', re: /(?<![A-Za-z])ML[-_]?KEM[-_]?512(?![0-9])/gi },
   'ml-kem-768': { label: 'ML-KEM-768', use: 'kex', family: 'ml-kem', re: /(?<![A-Za-z])ML[-_]?KEM[-_]?768(?![0-9])/gi },
@@ -87,6 +91,39 @@ export const SUBJECTS = {
   'sha-384-512': { label: 'SHA-384 / SHA-512', use: 'hash', re: /(?<![A-Za-z0-9])SHA-?(?:384|512)(?![A-Za-z0-9])/gi },
 };
 const DETECTED = Object.entries(SUBJECTS).filter(([, s]) => s.re);
+
+/** The parts a hybrid combination is made of, for the weakest-component rule. */
+export const COMPONENTS = {
+  curve25519: 'X25519 (Curve25519)',
+  'p-256': 'NIST P-256',
+  'p-384': 'NIST P-384',
+  'ml-kem-768': 'ML-KEM-768',
+  'ml-kem-1024': 'ML-KEM-1024',
+};
+export const NOT_LISTED = 'not-listed';
+
+/**
+ * Weakest-component rule. A guide that defines strength levels (NCA NCS-2: MODERATE, ADVANCED) rates
+ * a combination by the weakest of its components: "all cryptographic components must satisfy" the
+ * target level. Given a profile with `security_level`, returns the level of a hybrid subject: the
+ * lowest level of any component of any group the subject stands for (the scan cannot tell which
+ * group of the family it saw, so the worst one decides). `null` when not applicable.
+ */
+export function weakestLevel(p, sid) {
+  const sl = p && p.security_level;
+  const groups = SUBJECTS[sid] && SUBJECTS[sid].groups;
+  if (!sl || !groups) return null;
+  const rank = (lvl) => (lvl === NOT_LISTED ? -1 : sl.order.indexOf(lvl));
+  let worst = null;
+  for (const g of groups) {
+    for (const c of g) {
+      const d = sl.components[c];
+      const r = d ? rank(d.level) : -1;
+      if (!worst || r < worst.rank) worst = { rank: r, level: d ? d.level : NOT_LISTED, component: c, label: COMPONENTS[c] || c };
+    }
+  }
+  return { ...worst, target: sl.target, meetsTarget: worst.rank >= sl.order.indexOf(sl.target) };
+}
 const HYBRID_IDS = new Set(['hybrid-kex-768', 'hybrid-kex-1024']);
 
 /** Detect profile subjects on one line. `kindAt(idx)` is the scanner's own evidence classifier. */
@@ -152,6 +189,24 @@ export function validateProfile(p) {
     for (const a of t.accepts || []) if (!SUBJECTS[a]) errs.push(`targets.${use}: unknown subject "${a}"`);
     checkCite(t.cite, `targets.${use}`, sources, errs);
   }
+  if (p.security_level !== undefined) {
+    const sl = p.security_level;
+    if (!sl || typeof sl !== 'object') errs.push('security_level must be an object');
+    else {
+      if (!Array.isArray(sl.order) || sl.order.length < 2 || !sl.order.every(isStr)) errs.push('security_level.order must list the levels, weakest first');
+      else if (!sl.order.includes(sl.target)) errs.push(`security_level.target must be one of ${sl.order.join(', ')}`);
+      checkCite(sl.cite, 'security_level', sources, errs);
+      if (!sl.components || typeof sl.components !== 'object') errs.push('security_level.components missing');
+      for (const [c, d] of Object.entries(sl.components || {})) {
+        if (!COMPONENTS[c]) errs.push(`security_level.components.${c}: unknown component`);
+        if (!d || !(d.level === NOT_LISTED || (Array.isArray(sl.order) && sl.order.includes(d.level)))) errs.push(`security_level.components.${c}: level must be one of the order or "${NOT_LISTED}"`);
+        checkCite(d && d.cite, `security_level.components.${c}`, sources, errs);
+      }
+      for (const [sid, s] of Object.entries(SUBJECTS)) for (const g of s.groups || []) for (const c of g) {
+        if (!(sl.components || {})[c]) errs.push(`security_level.components.${c}: needed to rate ${sid}, not declared`);
+      }
+    }
+  }
   if (!Array.isArray(p.rules) || !p.rules.length) errs.push('no rules');
   const seen = new Set();
   for (const r of p.rules || []) {
@@ -167,6 +222,14 @@ export function validateProfile(p) {
     }
     if (!isStr(r.summary)) errs.push(`${where}: no summary`);
     checkCite(r.cite, where, sources, errs);
+    // The weakest-component rule, enforced: a combination cannot "match" a level that one of its
+    // components does not reach. (Exceptions the guide grants go through "decision", with their quote.)
+    if (p.security_level && r.outcome === 'matches' && Array.isArray(p.security_level.order) && p.security_level.components) {
+      for (const s of r.subjects || []) {
+        const w = weakestLevel(p, s);
+        if (w && !w.meetsTarget) errs.push(`${where}: "${s}" cannot match ${p.security_level.target}: its weakest component, ${w.label}, is ${w.level === NOT_LISTED ? 'not listed' : w.level}`);
+      }
+    }
   }
   return errs;
 }
@@ -215,7 +278,8 @@ export function evaluate(profiles, counts) {
     for (const sid of present) {
       const rule = p.rules.find((r) => r.subjects.includes(sid));
       if (!rule) { rows.push({ subject: sid, label: SUBJECTS[sid].label, count: counts[sid], outcome: null, rule: null }); continue; }
-      rows.push({ subject: sid, label: SUBJECTS[sid].label, count: counts[sid], outcome: rule.outcome, rule, cite: citeLink(p, rule.cite) });
+      const w = weakestLevel(p, sid);
+      rows.push({ subject: sid, label: SUBJECTS[sid].label, count: counts[sid], outcome: rule.outcome, rule, cite: citeLink(p, rule.cite), ...(w ? { weakest: w } : {}) });
     }
     const tally = { matches: 0, 'does-not-match': 0, decision: 0, 'not-covered': 0 };
     for (const r of rows) tally[r.outcome || 'not-covered']++;
@@ -292,6 +356,8 @@ export const DISCLAIMER = 'These profiles compare what the scan detected with wh
 const esc = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 const q = (c) => `"${esc(c.quote)}" — [${esc(c.title)}, ${esc(c.section)}](${c.url})`;
 
+const weakestNote = (w) => `Weakest component: ${esc(w.label)} (${w.level === NOT_LISTED ? 'not listed' : w.level}; target ${w.target}).`;
+
 export function renderMarkdown(ev, { heading = '##' } = {}) {
   const L = [];
   L.push(`${heading} National profiles`, '', `_${DISCLAIMER}_`, '');
@@ -305,7 +371,7 @@ export function renderMarkdown(ev, { heading = '##' } = {}) {
     L.push('| Detected | Occurrences | Outcome | Why (quoted) |', '|---|---:|---|---|');
     for (const row of r.rows) {
       if (!row.outcome) { L.push(`| ${esc(row.label)} | ${row.count} | not covered | This profile has no verified rule for it. |`); continue; }
-      L.push(`| ${esc(row.label)} | ${row.count} | **${OUTCOME_LABEL[row.outcome]}** | ${esc(row.rule.summary)} ${q(row.cite)} |`);
+      L.push(`| ${esc(row.label)} | ${row.count} | **${OUTCOME_LABEL[row.outcome]}** | ${esc(row.rule.summary)} ${q(row.cite)}${row.weakest ? ` ${weakestNote(row.weakest)}` : ''} |`);
     }
     L.push('');
   }
@@ -340,7 +406,8 @@ export function cbomProperties(ev) {
     props.push({ name: `fractalai:profile:${r.profile.id}`, value: JSON.stringify({
       name: r.profile.name, country: r.profile.country, hybrid_kex: r.profile.hybrid.kex.posture, hybrid_signature: r.profile.hybrid.signature.posture, tally: r.tally,
       rows: r.rows.map((x) => ({ subject: x.subject, occurrences: x.count, outcome: x.outcome || 'not-covered',
-        ...(x.cite ? { section: x.cite.section, url: x.cite.url, quote: x.cite.quote } : {}) })),
+        ...(x.cite ? { section: x.cite.section, url: x.cite.url, quote: x.cite.quote } : {}),
+        ...(x.weakest ? { weakest_component: x.weakest.component, weakest_level: x.weakest.level, target_level: x.weakest.target } : {}) })),
     }) });
   }
   if (ev.results.length > 1) {

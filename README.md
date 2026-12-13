@@ -153,6 +153,8 @@ node scan.mjs --path=. --profile=all --report=PQC-REPORT.md
 | `asd-ism` | ASD ISM (Australia) | [ISM December 2026](https://www.cyber.gov.au/sites/default/files/2026-11/Information%20security%20manual%20%28December%202026%29.pdf), Planning for PQC | **not recommended** (not prohibited) | ML-KEM-1024, ML-DSA-87, SHA-384/512, AES-256 by 2030; classical asymmetric ceased by end of 2030 |
 | `ncsc` | NCSC (UK) | [Next steps in preparing for PQC v2.0](https://www.ncsc.gov.uk/whitepaper/next-steps-preparing-for-post-quantum-cryptography), [Timelines](https://www.ncsc.gov.uk/guidance/pqc-migration-timelines) | permitted (interim) | ML-KEM-768 and ML-DSA-65 for most uses; 2028 / 2031 / 2035 |
 | `cccs` | CCCS ITSP.40.111 (Canada) | [ITSP.40.111 v5, May 2026](https://www.cyber.gc.ca/en/guidance/cryptographic-algorithms-unclassified-protected-protected-b-information-itsp40111) | not stated | ML-KEM-512/768/1024, ML-DSA-44/65/87, SLH-DSA; classical without PQC phased out by end of 2035 |
+| `nca-ncs2-moderate` | NCA NCS-2:2026, MODERATE level (Saudi Arabia) | [NCS-2:2026, English version](https://cdn.nca.gov.sa/api/public/cms/files/a97b87a7-6e9b-420b-b353-a2da2c0dedd0_NCS-2-en_13-12-2026-.pdf) (read 13 Dec 2026; the Arabic version is binding) | **required** | ML-KEM-768/1024, FrodoKEM, ML-DSA-65/87, SLH-DSA, LMS/XMSS; curves P-384 and up (P-256 and Curve25519 removed); everything quantum-safe |
+| `nca-ncs2-advanced` | NCA NCS-2:2026, ADVANCED level (Saudi Arabia) | same document | **required** | ML-KEM-1024, FrodoKEM-1344, ML-DSA-87, SLH-DSA-256, AES-256, SHA2-512; P-384 only by exception |
 
 Each detected algorithm gets one of three outcomes per profile:
 
@@ -176,18 +178,43 @@ What the guides read on 3 December 2026 actually say:
 
 | Topic | Where the guides diverge |
 |---|---|
-| Hybrid key exchange | ANSSI **requires** it (pure ML-KEM *"ne respecte pas la règle RègleSécuAsym"*); BSI **recommends** it; NIST, NSA and NCSC **permit** it; ASD **does not recommend it, but does not prohibit it**; CCCS does not address it. |
+| Hybrid key exchange | ANSSI **requires** it (pure ML-KEM *"ne respecte pas la règle RègleSécuAsym"*); NCA (Saudi Arabia) **requires** it (*"A post-quantum algorithm must be used with approved classical asymmetric algorithms in a hybrid encryption scheme"*); BSI **recommends** it; NIST, NSA and NCSC **permit** it; ASD **does not recommend it, but does not prohibit it**; CCCS does not address it. |
 | ML-KEM-768 / ML-DSA-65 | NIST, NCSC and CCCS accept them; ASD accepts them only until 2030; CNSA 2.0 does not (1024 / 87 only); BSI and ANSSI accept them only in hybrid form. |
 | SLH-DSA | NIST, BSI (192/256-bit sets), ANSSI (even alone, after 2030) and CCCS list it; CNSA 2.0 excludes it from NSS; ASD does not list it. |
 
 The common ground is narrow, and the tool reports it exactly as it is:
 
 - **ML-KEM-1024 and ML-DSA-87** are the only algorithms that every guide stating a target accepts.
-- **ANSSI + ASD:** a hybrid with ML-KEM-1024 *meets ANSSI's requirement and is permitted, though not
-  recommended, by ASD*.
+- **ANSSI + ASD** and **NCA + ASD:** a hybrid with ML-KEM-1024 *meets ANSSI's (or NCA's) requirement
+  and is permitted, though not recommended, by ASD*. No configuration follows every recommendation at
+  once, and the report says so.
 - **BSI + ASD:** *no single configuration follows both recommendations*. Either choice is permitted
   by both, so it is a decision to record, per jurisdiction if needed. That is what crypto-agility
   is for.
+
+### Saudi Arabia: two levels, and the weakest component decides
+
+*Added after v1.6.0.* NCA's National Cryptographic Standards NCS-2:2026 (published 13 December 2026,
+superseding NCS-1:2020) define two strength levels, MODERATE (128-bit) and ADVANCED (256-bit), and
+each entity chooses its level. So there are two profiles, `nca-ncs2-moderate` and
+`nca-ncs2-advanced`. NCS-2:2026 §1-2: *"If the target security level is ADVANCED, all cryptographic
+components must satisfy the ADVANCED level, while if the target security level is MODERATE, all
+cryptographic components must satisfy either MODERATE or ADVANCED levels."* A hybrid group is
+therefore rated by its **weakest component**, and the scanner does that explicitly: each group is
+split into its parts, each part carries its quoted level, and a profile that rates a group above its
+weakest part is refused at load time.
+
+| Group | MODERATE | ADVANCED |
+|---|---|---|
+| SecP384r1MLKEM1024 | **matches** (P-384 is MODERATE, ML-KEM-1024 ADVANCED) | **requires decision**: P-384 only by the exception of footnote 8 (*"such as in TLS, taking into consideration the residual risk"*) |
+| X25519MLKEM768, SecP256r1MLKEM768 | **requires decision**: P-256 and Curve25519 are no longer listed in §2-4-3; only the SSH list (§4-5-3-1) names these combinations | **does not match** |
+
+Two cautions. The text quoted is the English version; the Arabic version is the binding one. And
+the PDF of "NCS-2:2025" that circulated in December 2026 is the **December 2025 public-consultation
+draft**, which differs on exactly these points (P-256 and Curve25519 were MODERATE there, and
+certificates were RSA/ECC only). The profiles use the published NCS-2:2026 only. Every quote, the
+draft-versus-published comparison and what could not be verified are in
+[`FUENTES-NCA-NCS2-2026-12.md`](FUENTES-NCA-NCS2-2026-12.md).
 
 ### What this is not
 
@@ -198,8 +225,7 @@ advice.**
 
 Every quote, with its section, page and the date it was read, is in
 [`FUENTES-PERFILES-2026-12.md`](FUENTES-PERFILES-2026-12.md). The same file records what could
-**not** be verified and was therefore left out. Saudi Arabia (NCA) has no profile because its only
-published standard, NCS-1:2020, defers post-quantum cryptography to a future version. A profile
+**not** be verified and was therefore left out. A profile
 that lacks a quote, a section or an https source is refused at load time, and the test suite proves
 it. Adding a country means adding a JSON file with citations, not code.
 
@@ -462,7 +488,7 @@ jobs:
 | `comment-on-pr` | `false` | Keep one comment updated on the pull request. Needs `pull-requests: write`. |
 | `fail-on-findings` | `false` | Fail if anything vulnerable is found at all. Honest but unusable on day one; prefer `fail-on-increase`. |
 | `seal` | `false` | Preview, not yet usable. See below. |
-| `profile` | — | National profiles to evaluate against, comma-separated or `all`: `nist-ir-8547`, `cnsa2`, `bsi`, `anssi`, `asd-ism`, `ncsc`, `cccs`. Empty leaves every output exactly as in v1.3.0. See [National profiles](#national-profiles-one-scan-every-national-guide). |
+| `profile` | — | National profiles to evaluate against, comma-separated or `all`: `nist-ir-8547`, `cnsa2`, `bsi`, `anssi`, `asd-ism`, `ncsc`, `cccs`, `nca-ncs2-moderate`, `nca-ncs2-advanced`. Empty leaves every output exactly as in v1.3.0. See [National profiles](#national-profiles-one-scan-every-national-guide). |
 | `calendar` | `false` | Add the dated deprecation calendar (NIST IR 8547, EO 14412, CNSA 2.0), years counted from the scan date. See [Deprecation calendar](#deprecation-calendar-dates-as-data-years-counted-from-the-scan). |
 | `calendar-as-of` | — | With `calendar`: count from this date (YYYY-MM-DD) instead of the scan date. |
 | `advisory` | — | Map the scan onto an advisory item by item: `nsa-immediate-actions`. |

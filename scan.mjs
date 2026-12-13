@@ -466,7 +466,7 @@ const SARIF_KEYS = new Set(['$schema', 'version', 'runs', 'inlineExternalPropert
 /** The baseline this tool writes (same keys since v1.1.0). */
 const BASELINE_KEYS = new Set(['tool', 'version', 'created_at', 'note', 'counts', 'files_scanned', 'coverage_limits']);
 /** The national profiles (v1.4.0), the deprecation calendar and the advisory maps (v1.5.0) shipped with this tool. */
-const PROFILE_KEYS = new Set(['kind', 'id', 'name', 'country', 'authority', 'scope', 'disclaimer', 'sources', 'hybrid', 'targets', 'rules']);
+const PROFILE_KEYS = new Set(['kind', 'id', 'name', 'country', 'authority', 'scope', 'disclaimer', 'sources', 'hybrid', 'targets', 'rules', 'security_level']);
 const CALENDAR_KEYS = new Set(['kind', 'compiled_on', 'maintenance', 'sources', 'classes', 'pending_revisions', 'rules']);
 const ADVISORY_KEYS = new Set(['kind', 'id', 'name', 'disclaimer', 'source', 'actions']);
 function dataDocKind(f, text) {
