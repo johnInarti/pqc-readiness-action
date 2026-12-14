@@ -873,10 +873,14 @@ const citesOf = (p) => [
   ...Object.values(p.hybrid).filter((h) => h.cite).map((h) => h.cite),
   ...Object.values(p.targets).map((t) => t.cite),
   ...p.rules.map((r) => r.cite),
+  ...(p.security_level ? [p.security_level.cite, ...Object.values(p.security_level.components).map((d) => d.cite)] : []),
 ];
+// The seven profiles of v1.4.0, in the order `all` listed them then. The frozen v1.4.0 outputs were
+// made with `all`; now that `all` also includes the NCA profiles, the comparison names the seven.
+const V140_PROFILES = 'anssi,asd-ism,bsi,cccs,cnsa2,ncsc,nist-ir-8547';
 
 check('every shipped national profile loads and validates', () => {
-  for (const id of ['nist-ir-8547', 'cnsa2', 'bsi', 'anssi', 'asd-ism', 'ncsc', 'cccs']) assert(shipped.includes(id), `missing profile ${id}`);
+  for (const id of ['nist-ir-8547', 'cnsa2', 'bsi', 'anssi', 'asd-ism', 'ncsc', 'cccs', 'nca-ncs2-moderate', 'nca-ncs2-advanced']) assert(shipped.includes(id), `missing profile ${id}`);
   for (const id of shipped) {
     const errs = PROFILES.validateProfile(loadP(id));
     assert(errs.length === 0, `${id}: ${errs.join('; ')}`);
@@ -997,6 +1001,8 @@ check('a known repository produces the expected outcome under each profile', () 
     'asd-ism': { 'ml-kem-768': 'does-not-match', 'ml-kem-1024': 'matches', 'hybrid-kex-768': 'does-not-match', 'hybrid-kex-1024': 'decision', 'ml-dsa-65': 'does-not-match', 'ml-dsa-87': 'matches', lms: 'does-not-match', 'sha-256': 'does-not-match' },
     ncsc: { 'ml-kem-768': 'matches', 'hybrid-kex-768': 'matches', 'ml-dsa-65': 'matches', lms: 'decision', ecdh: 'does-not-match' },
     cccs: { 'ml-kem-768': 'matches', 'ml-dsa-87': 'matches', 'hybrid-kex-768': 'decision', ecdh: 'does-not-match' },
+    'nca-ncs2-moderate': { 'ml-kem-768': 'decision', 'ml-kem-1024': 'decision', 'hybrid-kex-768': 'decision', 'hybrid-kex-1024': 'matches', 'ml-dsa-65': 'decision', lms: 'decision', ecdh: 'does-not-match', 'aes-256': 'matches' },
+    'nca-ncs2-advanced': { 'ml-kem-768': 'does-not-match', 'ml-kem-1024': 'decision', 'hybrid-kex-768': 'does-not-match', 'hybrid-kex-1024': 'decision', 'ml-dsa-65': 'does-not-match', 'ml-dsa-87': 'decision', ecdh: 'does-not-match', 'aes-256': 'matches' },
   };
   for (const [id, subjects] of Object.entries(want)) {
     assert(out[id], `profile ${id} missing from the CBOM`);
@@ -1046,6 +1052,68 @@ check('conflicts: a required hybrid against a not-recommended one still names th
   assert(kex.path_exists === true && /ML-KEM-1024 in a hybrid construction meets the requirement of ANSSI/.test(kex.path) && /not recommended, by ASD/.test(kex.path), `wrong path: ${kex.path}`);
 });
 
+// ───────────────────────── NCA NCS-2:2026 (Saudi Arabia) ─────────────────────────
+// Two levels, two profiles. A combination is as strong as its weakest component (§1-2), and the
+// engine refuses a profile that says otherwise.
+check('NCA: SecP384r1MLKEM1024 matches MODERATE but not ADVANCED, because P-384 is its weakest component', () => {
+  const d = fixture('nca-p384', { 'tls.go': 'var g = []tls.CurveID{tls.SecP384r1MLKEM1024}\n' });
+  run([`--path=${d}`, '--output=nca-p384.json', '--report=nca-p384.md', '--profile=nca-ncs2-moderate,nca-ncs2-advanced']);
+  const doc = cbom('nca-p384.json');
+  const row = (id) => JSON.parse(doc.metadata.properties.find((x) => x.name === `fractalai:profile:${id}`).value).rows.find((x) => x.subject === 'hybrid-kex-1024');
+  const mod = row('nca-ncs2-moderate'); const adv = row('nca-ncs2-advanced');
+  assert(mod.outcome === 'matches' && mod.weakest_component === 'p-384' && mod.weakest_level === 'MODERATE' && mod.target_level === 'MODERATE', `MODERATE: ${JSON.stringify(mod)}`);
+  assert(adv.outcome !== 'matches', 'SecP384r1MLKEM1024 was said to match ADVANCED');
+  assert(adv.outcome === 'decision' && /footnote 8/.test(adv.section) && /NIST P-384 is accepted whenever any other accepted elliptic curve for ADVANCED are not implemented/.test(adv.quote), `ADVANCED must cite the P-384 exception: ${JSON.stringify(adv)}`);
+  assert(adv.weakest_component === 'p-384' && adv.weakest_level === 'MODERATE' && adv.target_level === 'ADVANCED', 'weakest component missing at ADVANCED');
+  const md = fs.readFileSync(path.join(WORK, 'nca-p384.md'), 'utf8');
+  assert(md.includes('Weakest component: NIST P-384 (MODERATE; target MODERATE).') && md.includes('Weakest component: NIST P-384 (MODERATE; target ADVANCED).'), 'the weakest component is not in the report');
+});
+
+check('NCA: the X25519 / P-256 hybrids reach no level on their own; ML-KEM-768 is MODERATE only', () => {
+  const { out } = profileRun('nca-both', 'nca-ncs2-moderate,nca-ncs2-advanced');
+  assert(out['nca-ncs2-moderate']['hybrid-kex-768'] === 'decision', 'MODERATE: X25519MLKEM768 must be a decision (only the SSH list names it)');
+  assert(out['nca-ncs2-advanced']['hybrid-kex-768'] === 'does-not-match', 'ADVANCED: X25519MLKEM768 cannot match');
+  assert(out['nca-ncs2-advanced']['ml-kem-768'] === 'does-not-match' && out['nca-ncs2-moderate']['ml-kem-768'] === 'decision', 'ML-KEM-768 level handled wrongly');
+  const p = loadP('nca-ncs2-moderate');
+  const w = PROFILES.weakestLevel(p, 'hybrid-kex-768');
+  assert(w.level === 'not-listed' && !w.meetsTarget, `weakest of hybrid-kex-768: ${JSON.stringify(w)}`);
+  for (const id of ['nist-ir-8547', 'cnsa2', 'bsi', 'anssi', 'asd-ism', 'ncsc', 'cccs']) assert(PROFILES.weakestLevel(loadP(id), 'hybrid-kex-1024') === null, `${id} has no levels, the weakest-component rule must not touch it`);
+});
+
+check('sabotage: a profile that rates a combination above its weakest component is refused', () => {
+  const mutate = (id, f) => { const p = loadP(id); f(p); return PROFILES.validateProfile(p); };
+  const e1 = mutate('nca-ncs2-advanced', (p) => { p.rules.find((r) => r.id === 'hybrid-1024').outcome = 'matches'; });
+  assert(e1.some((e) => /"hybrid-kex-1024" cannot match ADVANCED: its weakest component, NIST P-384, is MODERATE/.test(e)), `P-384 hybrid accepted at ADVANCED: ${e1}`);
+  const e2 = mutate('nca-ncs2-moderate', (p) => { p.rules.find((r) => r.id === 'hybrid-768').outcome = 'matches'; });
+  assert(e2.some((e) => /"hybrid-kex-768" cannot match MODERATE: its weakest component, X25519 \(Curve25519\), is not listed/.test(e)), `X25519 hybrid accepted: ${e2}`);
+  assert(mutate('nca-ncs2-moderate', (p) => { delete p.security_level.components['p-384']; }).some((e) => /p-384: needed to rate hybrid-kex-1024/.test(e)), 'a missing component was accepted');
+  assert(mutate('nca-ncs2-moderate', (p) => { delete p.security_level.cite.quote; }).some((e) => /security_level: cite has no verbatim quote/.test(e)), 'an uncited level rule was accepted');
+  assert(mutate('nca-ncs2-moderate', (p) => { p.security_level.target = 'HIGH'; }).some((e) => /security_level.target/.test(e)), 'an unknown target level was accepted');
+  assert(mutate('nca-ncs2-moderate', (p) => { p.security_level.components['p-384'].level = 'STRONG'; }).some((e) => /level must be one of/.test(e)), 'an unknown component level was accepted');
+});
+
+check('NCA conflicts: required hybrid against ASD\'s "not recommended" names the configuration both permit; with ANSSI there is no hybrid conflict', () => {
+  const { doc } = profileRun('nca-asd', 'nca-ncs2-advanced,asd-ism');
+  const conf = JSON.parse(doc.metadata.properties.find((x) => x.name === 'fractalai:profile_conflicts').value);
+  const kex = conf.hybrid.find((h) => h.use === 'kex');
+  assert(kex && kex.postures['nca-ncs2-advanced'] === 'required' && kex.postures['asd-ism'] === 'not-recommended', 'the NCA/ASD hybrid divergence is missing');
+  assert(kex.path_exists === true && /ML-KEM-1024 in a hybrid construction meets the requirement of NCA NCS-2:2026, ADVANCED/.test(kex.path) && /No configuration follows every recommendation at once/.test(kex.path), `wrong NCA/ASD path: ${kex.path}`);
+  assert(conf.hybrid.some((h) => h.use === 'signature'), 'the NCA/ASD signature divergence is missing');
+  const { doc: d2 } = profileRun('nca-anssi', 'nca-ncs2-moderate,anssi');
+  assert(JSON.parse(d2.metadata.properties.find((x) => x.name === 'fractalai:profile_conflicts').value).hybrid.length === 0, 'NCA and ANSSI both require hybrid: no hybrid conflict should be reported');
+});
+
+check('every NCA quote is verbatim in FUENTES-NCA-NCS2-2026-12.md, with the official URL', () => {
+  const norm = (x) => x.replace(/\s+/g, ' ');
+  const fuentes = norm(fs.readFileSync(path.join(ACTION, 'FUENTES-NCA-NCS2-2026-12.md'), 'utf8'));
+  for (const id of ['nca-ncs2-moderate', 'nca-ncs2-advanced']) {
+    const p = loadP(id);
+    for (const c of citesOf(p)) assert(fuentes.includes(norm(c.quote)), `${id}: quote not in the sources file: ${c.quote}`);
+    assert(fuentes.includes(p.sources[0].url) && /^https:\/\/cdn\.nca\.gov\.sa\//.test(p.sources[0].url), `${id}: the official URL is missing`);
+  }
+  assert(!fuentes.includes(norm('A post-quantum algorithm must be used with approved classical symmetric algorithms')), 'the quote check cannot tell a changed word');
+});
+
 check('no conflict is invented where the guides agree', () => {
   const { doc } = profileRun('prof-agree', 'nist-ir-8547,ncsc');
   const conf = JSON.parse(doc.metadata.properties.find((x) => x.name === 'fractalai:profile_conflicts').value);
@@ -1089,10 +1157,14 @@ check('the pull-request comment shows the per-profile table and the conflicts', 
 });
 
 check('a national-profile file in a scanned repository is data, not a call site', () => {
-  const d = fixture('profdoc', { 'vendor-copy/cnsa2.json': fs.readFileSync(path.join(ACTION, 'profiles', 'cnsa2.json'), 'utf8') });
+  const d = fixture('profdoc', {
+    'vendor-copy/cnsa2.json': fs.readFileSync(path.join(ACTION, 'profiles', 'cnsa2.json'), 'utf8'),
+    // A profile with levels (security_level) is the same kind of data document.
+    'vendor-copy/nca-ncs2-advanced.json': fs.readFileSync(path.join(ACTION, 'profiles', 'nca-ncs2-advanced.json'), 'utf8'),
+  });
   const r = run([`--path=${d}`, '--output=profdoc.json']);
   assert(vulnNames(cbom('profdoc.json')).length === 0, 'the quotes inside a profile were counted as RSA/ECDSA call sites');
-  assert(/national-profile data file\(s\) were excluded on purpose/.test(r.out), 'the exclusion was silent');
+  assert(/2 national-profile data file\(s\) were excluded on purpose/.test(r.out), 'the exclusion was silent or missed the NCA profile');
 });
 
 // ───────────────────────── Deprecation calendar and advisory map (v1.5.0) ─────────────────────────
@@ -1246,7 +1318,7 @@ check('without calendar and advisory, the profile outputs are those of v1.4.0 ex
   fs.rmSync(work, { recursive: true, force: true });
   fs.cpSync(DEMO, path.join(work, 'src'), { recursive: true });
   const r = spawnSync(process.execPath, [SCAN, '--path=src', '--output=cbom.json', '--sarif=pqc.sarif', '--report=report.md',
-    '--badge=badge.json', '--baseline=baseline.json', '--write-baseline=true', '--profile=all'], {
+    '--badge=badge.json', '--baseline=baseline.json', '--write-baseline=true', `--profile=${V140_PROFILES}`], {
     cwd: work, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: path.join(work, 'gh-output.txt'), GITHUB_STEP_SUMMARY: path.join(work, 'summary.md'), GITHUB_ACTIONS: '', GITHUB_WORKSPACE: '', PQC_PROFILE: '', PQC_CALENDAR: '', PQC_ADVISORY: '' },
   });
   assert(r.status === 0, `exit ${r.status}`);

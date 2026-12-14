@@ -38,7 +38,7 @@ Son afirmaciones de un tercero. Cada una se contrastó con la fuente primaria.
 | Guía PQC del BSI de octubre de 2026. | **Matizada.** No es una guía del BSI solo. Es la «Gemeinsame Leitlinie von BMDS, BMI und BSI», fechada el 11-sep-2026 y anunciada por el BSI el **12-oct-2026**. No trae una lista nueva de algoritmos: remite a TR-02102. | Leitlinie, portada; nota de prensa del 12.10.2026 |
 | TR-02102: postura híbrida y cripto-agilidad. | **Confirmada.** TR-02102-1 2026-01, §2.1, p. 28: «The quantum-safe mechanisms recommended in Section 2.4 should be used in “hybrid” form […]». §1.2, p. 20: «[…] (cryptoagility).» La Leitlinie, §4.4, p. 7, dice: «Das BSI empfiehlt die Verwendung hybrider Verfahren». | |
 | ASD (Australia) desaconseja los esquemas híbridos antes de su meta de 2030. | **Cierta en parte e imprecisa.** ASD dice que **no los recomienda, pero tampoco los prohíbe**. Esa postura no va ligada a «antes de 2030»: es general y no tiene fecha. Lo que sí tiene fecha (fin de 2030) es el fin de RSA, DH, ECDH, ECDSA, ML-KEM-768 y ML-DSA-65. ISM de diciembre de 2026, p. 253: «The use of post-quantum traditional hybrid schemes is not recommended; however, it is not prohibited.» «Planning for post-quantum cryptography» (septiembre de 2025): «ASD does not recommend, but does not prohibit, the use of post-quantum/ traditional (PQ/T) hybrid schemes. For interoperability and resiliency reasons, organisations may consider a PQ/T hybrid scheme in their PQC transition.» | ISM p. 253; Planning |
-| Guías de Arabia Saudí. | **No verificada.** La NCA solo publica NCS-1:2020, que en §7.2 dice: «Post-Quantum Cryptography will be considered in the upcoming versions of the NCS.» No se encontró ninguna guía PQC oficial de la NCA, así que **no hay perfil de Arabia Saudí**. | https://nca.gov.sa/ncs_en.pdf |
+| Guías de Arabia Saudí. | **Actualización 13-dic-2026:** la NCA publicó NCS-2:2026 y ya hay perfil; ver `FUENTES-NCA-NCS2-2026-12.md`. Lo que sigue es lo leído el 3-dic. **No verificada.** La NCA solo publica NCS-1:2020, que en §7.2 dice: «Post-Quantum Cryptography will be considered in the upcoming versions of the NCS.» No se encontró ninguna guía PQC oficial de la NCA, así que **no hay perfil de Arabia Saudí**. | https://nca.gov.sa/ncs_en.pdf |
 
 ---
 
@@ -84,7 +84,8 @@ recomendaciones**:
 
 ## 4. No verificado, y por eso fuera de los perfiles
 
-- **Arabia Saudí (NCA):** no hay una guía PQC oficial accesible (ver §1). No hay perfil.
+- **Arabia Saudí (NCA):** no hay una guía PQC oficial accesible (ver §1). No hay perfil. *(Superado
+  el 13-dic-2026: NCS-2:2026 publicada; perfiles `nca-ncs2-*`, fuentes en `FUENTES-NCA-NCS2-2026-12.md`.)*
 - **NIST IR 8547:** no se descargaron EO 14412, OMB M-26-15, SP 800-227 ni SP 800-131A rev. 3. Solo
   se usa lo que dice IR 8547.
 - **NSA:** media.defense.gov y nsa.gov respondían 403 a clientes automáticos. El FAQ v2.2 y el aviso

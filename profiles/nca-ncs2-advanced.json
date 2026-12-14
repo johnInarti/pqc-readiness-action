@@ -1,0 +1,371 @@
+{
+  "kind": "pqc-readiness-scan national profile",
+  "id": "nca-ncs2-advanced",
+  "name": "NCA NCS-2:2026, ADVANCED (Saudi Arabia)",
+  "country": "SA",
+  "authority": "National Cybersecurity Authority (NCA), Kingdom of Saudi Arabia",
+  "scope": "National Cryptographic Standards NCS-2:2026: the minimum cryptographic requirements for national entities protecting data, systems and networks for civilian or commercial purposes. It defines two strength levels, MODERATE (128-bit target) and ADVANCED (256-bit target), and each entity chooses its level as the NCA directs (§1-2). This profile evaluates the ADVANCED level.",
+  "disclaimer": "Coincidence with the quoted English text of NCS-2:2026, not an NCA assessment or approval. The Arabic version is the binding one; the quotes are from the English version.",
+  "sources": [
+    {
+      "id": "ncs2",
+      "title": "National Cryptographic Standards (NCS-2:2026)",
+      "version": "NCS-2:2026, English version (file dated 13-12-2026)",
+      "url": "https://cdn.nca.gov.sa/api/public/cms/files/a97b87a7-6e9b-420b-b353-a2da2c0dedd0_NCS-2-en_13-12-2026-.pdf",
+      "read_on": "2026-12-13",
+      "note": "Printed page numbers. Published on https://nca.gov.sa/en/regulatory-documents/frameworks-and-standard-list/ncs/ and supersedes NCS-1:2020. The Arabic version is binding (Disclaimer, p. 3); quotes are from the English version. Superscript footnote markers are left out of quotes. The NCS-2:2025 public-consultation draft (December 2025) differs and is not used."
+    }
+  ],
+  "hybrid": {
+    "kex": {
+      "posture": "required",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-2 Post-Quantum Algorithms, p. 14",
+        "quote": "A post-quantum algorithm must be used with approved classical asymmetric algorithms in a hybrid encryption scheme that preserves the security properties of underlying algorithms."
+      }
+    },
+    "signature": {
+      "posture": "required",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-2 Post-Quantum Algorithms, p. 14",
+        "quote": "A post-quantum algorithm must be used with approved classical asymmetric algorithms in a hybrid encryption scheme that preserves the security properties of underlying algorithms."
+      }
+    }
+  },
+  "security_level": {
+    "target": "ADVANCED",
+    "order": [
+      "MODERATE",
+      "ADVANCED"
+    ],
+    "cite": {
+      "source": "ncs2",
+      "section": "§1-2 Levels of Cryptographic Standards, p. 9",
+      "quote": "If the target security level is ADVANCED, all cryptographic components must satisfy the ADVANCED level, while if the target security level is MODERATE, all cryptographic components must satisfy either MODERATE or ADVANCED levels."
+    },
+    "components": {
+      "curve25519": {
+        "level": "not-listed",
+        "cite": {
+          "source": "ncs2",
+          "section": "§2-4-3-1 Elliptic Curve, p. 14",
+          "quote": "Curves NIST P-384 and BrainpoolP384r1 for MODERATE."
+        }
+      },
+      "p-256": {
+        "level": "not-listed",
+        "cite": {
+          "source": "ncs2",
+          "section": "§2-4-3-1 Elliptic Curve, p. 14",
+          "quote": "Curves NIST P-384 and BrainpoolP384r1 for MODERATE."
+        }
+      },
+      "p-384": {
+        "level": "MODERATE",
+        "cite": {
+          "source": "ncs2",
+          "section": "§2-4-3-1 Elliptic Curve, p. 14",
+          "quote": "Curves NIST P-384 and BrainpoolP384r1 for MODERATE."
+        }
+      },
+      "ml-kem-768": {
+        "level": "MODERATE",
+        "cite": {
+          "source": "ncs2",
+          "section": "§2-5-4-1 ML-KEM as in FIPS 203, p. 15",
+          "quote": "ML-KEM-768 for MODERATE."
+        }
+      },
+      "ml-kem-1024": {
+        "level": "ADVANCED",
+        "cite": {
+          "source": "ncs2",
+          "section": "§2-5-4-2 ML-KEM as in FIPS 203, p. 15",
+          "quote": "ML-KEM-1024 for ADVANCED."
+        }
+      }
+    }
+  },
+  "targets": {
+    "kex": {
+      "accepts": [
+        "ml-kem-1024",
+        "frodokem"
+      ],
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-4-2 ML-KEM as in FIPS 203, p. 15",
+        "quote": "ML-KEM-1024 for ADVANCED."
+      }
+    },
+    "signature": {
+      "accepts": [
+        "ml-dsa-87",
+        "slh-dsa"
+      ],
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-6-2 ML-DSA as in FIPS 204, p. 15",
+        "quote": "ML-DSA-87 for ADVANCED."
+      }
+    },
+    "firmware-signature": {
+      "accepts": [
+        "lms",
+        "xmss",
+        "slh-dsa",
+        "ml-dsa-87"
+      ],
+      "cite": {
+        "source": "ncs2",
+        "section": "§3-8-3 Stateful hash-based signature schemes, p. 21",
+        "quote": "Stateful hash-based signature schemes as in NIST SP 800-208"
+      }
+    },
+    "symmetric": {
+      "accepts": [
+        "aes-256"
+      ],
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-2-1-2 Advanced Encryption Standard (AES), p. 12",
+        "quote": "256-bit key length for ADVANCED."
+      }
+    },
+    "hash": {
+      "accepts": [
+        "sha-384-512"
+      ],
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-3-1-2 SHA-2, p. 13",
+        "quote": "SHA2-512 for ADVANCED"
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "ml-kem-1024",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-1024",
+        "ml-kem"
+      ],
+      "outcome": "decision",
+      "summary": "ML-KEM-1024 is the ADVANCED parameter set, but a post-quantum algorithm must be combined with an approved classical one (§2-5-2); the scan cannot see the combination (or, for a bare ML-KEM, the parameter set).",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-2 Post-Quantum Algorithms, p. 14",
+        "quote": "A post-quantum algorithm must be used with approved classical asymmetric algorithms in a hybrid encryption scheme that preserves the security properties of underlying algorithms."
+      }
+    },
+    {
+      "id": "ml-kem-lower",
+      "use": "kex",
+      "subjects": [
+        "ml-kem-512",
+        "ml-kem-768"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Only ML-KEM-1024 is listed for ADVANCED; ML-KEM-768 is the MODERATE set and ML-KEM-512 only an exception for resource-constrained systems (footnote 10).",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-4-2 ML-KEM as in FIPS 203, p. 15",
+        "quote": "ML-KEM-1024 for ADVANCED."
+      }
+    },
+    {
+      "id": "hybrid-1024",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-1024"
+      ],
+      "outcome": "decision",
+      "summary": "Rated by its weakest part: P-384 is a MODERATE curve (§2-4-3-1), and every component must reach ADVANCED (§1-2). SecP384r1MLKEM1024 reaches ADVANCED only under this exception, which is a context the scan cannot see (SSH §4-5-3-2 also lists mlkem1024nistp384-sha384 for ADVANCED).",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-4-3-1, footnote 8, p. 14",
+        "quote": "NIST P-384 is accepted whenever any other accepted elliptic curve for ADVANCED are not implemented or used, such as in TLS, taking into consideration the residual risk."
+      }
+    },
+    {
+      "id": "hybrid-768",
+      "use": "kex",
+      "subjects": [
+        "hybrid-kex-768"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Rated by its weakest part: ML-KEM-768 is a MODERATE parameter set and P-256 / X25519 are not listed in §2-4-3, so no part of this combination reaches ADVANCED.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§1-2 Levels of Cryptographic Standards, p. 9",
+        "quote": "If the target security level is ADVANCED, all cryptographic components must satisfy the ADVANCED level, while if the target security level is MODERATE, all cryptographic components must satisfy either MODERATE or ADVANCED levels."
+      }
+    },
+    {
+      "id": "frodokem",
+      "use": "kex",
+      "subjects": [
+        "frodokem"
+      ],
+      "outcome": "decision",
+      "summary": "FrodoKEM is accepted (FrodoKEM-976 for MODERATE, FrodoKEM-1344 for ADVANCED, §2-5-5), only with a classical algorithm (§2-5-2); the parameter set and the combination are not visible here.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-5 FrodoKEM, p. 15",
+        "quote": "FrodoKEM for KEM as in ISO/IEC 18033-2:2006/Amd 2:2026:"
+      }
+    },
+    {
+      "id": "not-listed",
+      "use": "kex",
+      "subjects": [
+        "classic-mceliece"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Classic McEliece is not among the accepted post-quantum algorithms of §2-5 (ML-KEM, FrodoKEM, ML-DSA, SLH-DSA).",
+      "cite": {
+        "source": "ncs2",
+        "section": "§4-1-1 General Requirements, p. 23",
+        "quote": "All protocols, whether or not listed below, must only use the accepted primitives and schemes in Section 2 and Section 3."
+      }
+    },
+    {
+      "id": "ml-dsa-87",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-87",
+        "ml-dsa"
+      ],
+      "outcome": "decision",
+      "summary": "ML-DSA-87 is the ADVANCED parameter set, but it must be combined with an approved classical algorithm (§2-5-2; the sentence says \"hybrid encryption scheme\", read here as covering every post-quantum algorithm of §2-5); the combination is not visible.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-2 Post-Quantum Algorithms, p. 14",
+        "quote": "A post-quantum algorithm must be used with approved classical asymmetric algorithms in a hybrid encryption scheme that preserves the security properties of underlying algorithms."
+      }
+    },
+    {
+      "id": "ml-dsa-lower",
+      "use": "signature",
+      "subjects": [
+        "ml-dsa-44",
+        "ml-dsa-65"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Only ML-DSA-87 is listed for ADVANCED; ML-DSA-65 is the MODERATE set and ML-DSA-44 only an exception for resource-constrained systems (footnote 10).",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-6-2 ML-DSA as in FIPS 204, p. 15",
+        "quote": "ML-DSA-87 for ADVANCED."
+      }
+    },
+    {
+      "id": "slh-dsa",
+      "use": "signature",
+      "subjects": [
+        "slh-dsa"
+      ],
+      "outcome": "decision",
+      "summary": "Only the 256-bit SLH-DSA sets are listed for ADVANCED, and a post-quantum algorithm must be combined with a classical one (§2-5-2); neither the parameter set nor the combination is visible.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-7-2 SLH-DSA as in FIPS 205, p. 15",
+        "quote": "SLH-DSA-SHA2-256 and SLH-DSA-SHAKE-256 for ADVANCED."
+      }
+    },
+    {
+      "id": "stateful-hbs",
+      "use": "firmware-signature",
+      "subjects": [
+        "lms",
+        "xmss"
+      ],
+      "outcome": "decision",
+      "summary": "LMS and XMSS are accepted signature schemes (§3-8-3), but their state must be protected against key reuse, which a static scan cannot verify; whether §2-5-2 (hybrid) also applies to them is not stated.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§3-8-3-5 Stateful hash-based signature schemes, p. 21",
+        "quote": "Private keys must be stored and tracked in a way that prevents their reuse."
+      }
+    },
+    {
+      "id": "classical",
+      "use": "classical",
+      "subjects": [
+        "rsa",
+        "ecdsa",
+        "eddsa",
+        "dsa",
+        "ecdh",
+        "x25519",
+        "dh"
+      ],
+      "outcome": "does-not-match",
+      "summary": "Classical public-key cryptography on its own is not quantum-safe. NCS-2:2026 keeps RSA, FFDH and the curves of §2-4-3 only as the classical half of a hybrid (§2-5-2); DSA, P-256, Curve25519 and BrainpoolP256r1 are no longer listed, and RSA and FFDH are kept only for compatibility.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-5-1 Post-Quantum Algorithms, p. 14",
+        "quote": "All cryptographic systems or solutions must be quantum-safe, either using Post-Quantum algorithms (PQC), or any other quantum-safe solutions such as Pre-Shared Keys (PSK) or Quantum Key Distribution (QKD)."
+      }
+    },
+    {
+      "id": "aes-256",
+      "use": "symmetric",
+      "subjects": [
+        "aes-256"
+      ],
+      "outcome": "matches",
+      "summary": "AES with a 256-bit key is the ADVANCED key length.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-2-1-2 Advanced Encryption Standard (AES), p. 12",
+        "quote": "256-bit key length for ADVANCED."
+      }
+    },
+    {
+      "id": "aes-128",
+      "use": "symmetric",
+      "subjects": [
+        "aes-128"
+      ],
+      "outcome": "does-not-match",
+      "summary": "AES-128 is a MODERATE key length; ADVANCED lists only 256-bit keys.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-2-1-2 Advanced Encryption Standard (AES), p. 12",
+        "quote": "256-bit key length for ADVANCED."
+      }
+    },
+    {
+      "id": "sha-384-512",
+      "use": "hash",
+      "subjects": [
+        "sha-384-512"
+      ],
+      "outcome": "decision",
+      "summary": "SHA2-512 is the ADVANCED hash; SHA2-384 is accepted for ADVANCED only by this exception. The scan does not tell 384 from 512 in this family.",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-3, footnote 4, p. 13",
+        "quote": "SHA3-384 and SHA2-384 are accepted whenever any other accepted hash function for ADVANCED are not implemented or used, such as in TLS, taking into consideration the residual risk."
+      }
+    },
+    {
+      "id": "sha-256",
+      "use": "hash",
+      "subjects": [
+        "sha-256"
+      ],
+      "outcome": "does-not-match",
+      "summary": "SHA2-256 is a MODERATE hash; ADVANCED lists SHA2-512 (SHA2-384 only by exception).",
+      "cite": {
+        "source": "ncs2",
+        "section": "§2-3-1-2 SHA-2, p. 13",
+        "quote": "SHA2-512 for ADVANCED"
+      }
+    }
+  ]
+}

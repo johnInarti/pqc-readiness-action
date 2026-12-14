@@ -5,6 +5,37 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## Unreleased
+
+### National profile for Saudi Arabia: NCA NCS-2:2026, MODERATE and ADVANCED
+
+Two new profiles, `nca-ncs2-moderate` and `nca-ncs2-advanced`, from the National Cryptographic
+Standards NCS-2:2026 of Saudi Arabia's National Cybersecurity Authority (English version, published
+on nca.gov.sa on 13 December 2026; the Arabic version is binding). 22 distinct quotes, 56 citations
+across the two profiles, each found on the printed page given (169 citations across the nine
+profiles). Hybrid is **required** (§2-5-2), and every system must be quantum-safe (§2-5-1).
+
+- **Weakest-component rule.** A profile may now declare `security_level`: an ordered list of levels,
+  its target, the quote that sets the rule, and the quoted level of each component a hybrid group is
+  made of (X25519, P-256, P-384, ML-KEM-768, ML-KEM-1024). The CBOM rows and the report show the
+  weakest component of each detected group, and `validateProfile` refuses a profile that says a
+  group "matches" a level one of its parts does not reach. Profiles without `security_level` (the
+  seven existing ones) are untouched: the frozen v1.4.0 outputs still match when those seven are
+  selected.
+- **SecP384r1MLKEM1024** matches MODERATE; at ADVANCED it requires a decision, because P-384 is a
+  MODERATE curve accepted for ADVANCED only by footnote 8's exception. **X25519MLKEM768 /
+  SecP256r1MLKEM768** require a decision at MODERATE (P-256 and Curve25519 were removed from §2-4-3;
+  only the SSH list names them) and do not match ADVANCED.
+- **Conflicts.** NCA + ASD now shows the same divergence as ANSSI + ASD: a hybrid with ML-KEM-1024
+  meets NCA's requirement and is permitted, though not recommended, by ASD.
+- The NCS-2:2025 PDF that circulated is the December 2025 consultation draft; it differs (curves,
+  certificates, hybrid wording) and is not used. Comparison and verification:
+  `FUENTES-NCA-NCS2-2026-12.md`.
+- `profile: all` now includes the two NCA profiles. A profile file with `security_level` in a scanned
+  repository is recognised as data, like the others.
+
+---
+
 ## v1.6.0 (2026-12-06)
 
 ### Certificates with ECDSA P-256 CA keys (Chrome Root Program, 2026-12-03)
