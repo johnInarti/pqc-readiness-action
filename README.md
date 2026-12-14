@@ -1,7 +1,7 @@
 # PQC Readiness Scan
 
 [![post-quantum](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/johnInarti/pqc-readiness-action/main/pqc-badge.json)](https://github.com/johnInarti/pqc-readiness-action/blob/main/PQC-REPORT.md)
-[![verified locally: 146 checks](https://img.shields.io/badge/verified%20locally-146%20checks-brightgreen)](VERIFICACION.md)
+[![verified locally: 151 checks](https://img.shields.io/badge/verified%20locally-151%20checks-brightgreen)](VERIFICACION.md)
 
 **Find the quantum-vulnerable cryptography in your repository and get a CycloneDX CBOM.**
 One line in your workflow. Free. Runs entirely in your runner — nothing is uploaded.
