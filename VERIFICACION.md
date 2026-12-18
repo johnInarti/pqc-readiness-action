@@ -6,21 +6,21 @@ GitHub Actions is not running on this repository at the moment, so the test badg
 
 | | |
 |---|---|
-| Commit | `a2fb1ca6c48ea056976e822c496271731c0e747b` (branch feat/cbom-cyclonedx, evidence CBOM) |
-| Node.js | v20.20.2 |
+| Commit | `2029247d222b7287060e04d53e1728364e89cb61` (branch feat/cbom-cyclonedx, v1.7.0) |
+| Node.js | v20.20.2 (same output and hash on v22.23.1, v24.18.0 and v26.5.0) |
 | Command | `node test/suite.mjs` |
-| Result | `187 checks passed.` (exit code 0) |
-| SHA-256 of the full output | `4aa4168fde24563b27fa9acc70fa9533432855c091ec0cbea29f02302e4506fc` |
-| Date | 2026-12-17 |
+| Result | `192 checks passed.` (exit code 0) |
+| SHA-256 of the full output | `3e82d394544cd53353a523f70793929b6c687a6833cbfbd4110ee0f5ce4f8136` |
+| Date | 2026-12-18 |
 
 The output is deterministic. Check it yourself:
 
 ```sh
-git checkout a2fb1ca6c48ea056976e822c496271731c0e747b
+git checkout 2029247d222b7287060e04d53e1728364e89cb61
 node test/suite.mjs | shasum -a 256
 ```
 
-Matching hash: same 187 checks, same output, byte for byte. This is a statement about one run on one machine. It does not replace CI on every commit; that comes back once Actions runs again.
+Matching hash: same 192 checks, same output, byte for byte. This is a statement about one run on one machine. It does not replace CI on every commit; that comes back once Actions runs again.
 
 ## Español
 
@@ -28,18 +28,18 @@ GitHub Actions no está ejecutándose en este repositorio por ahora, así que la
 
 | | |
 |---|---|
-| Commit | `a2fb1ca6c48ea056976e822c496271731c0e747b` (rama feat/cbom-cyclonedx, CBOM de evidencias) |
-| Node.js | v20.20.2 |
+| Commit | `2029247d222b7287060e04d53e1728364e89cb61` (rama feat/cbom-cyclonedx, v1.7.0) |
+| Node.js | v20.20.2 (misma salida y hash en v22.23.1, v24.18.0 y v26.5.0) |
 | Comando | `node test/suite.mjs` |
-| Resultado | `187 checks passed.` (código de salida 0) |
-| SHA-256 de la salida completa | `4aa4168fde24563b27fa9acc70fa9533432855c091ec0cbea29f02302e4506fc` |
-| Fecha | 2026-12-17 |
+| Resultado | `192 checks passed.` (código de salida 0) |
+| SHA-256 de la salida completa | `3e82d394544cd53353a523f70793929b6c687a6833cbfbd4110ee0f5ce4f8136` |
+| Fecha | 2026-12-18 |
 
 La salida es determinista. Compruébalo tú mismo:
 
 ```sh
-git checkout a2fb1ca6c48ea056976e822c496271731c0e747b
+git checkout 2029247d222b7287060e04d53e1728364e89cb61
 node test/suite.mjs | shasum -a 256
 ```
 
-Si el hash coincide, son las mismas 187 comprobaciones y la misma salida, byte a byte. Es la constancia de una ejecución en una máquina; no reemplaza la integración continua en cada commit, que vuelve cuando Actions funcione de nuevo.
+Si el hash coincide, son las mismas 192 comprobaciones y la misma salida, byte a byte. Es la constancia de una ejecución en una máquina; no reemplaza la integración continua en cada commit, que vuelve cuando Actions funcione de nuevo.
