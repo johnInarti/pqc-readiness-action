@@ -1,0 +1,46 @@
+{
+  "kind": "pqc-readiness-scan verifications",
+  "version": 1,
+  "verifications": [
+    {
+      "id": "lab-hsm-1",
+      "declaration": "hsm-fw-4.2.1",
+      "method": "dynamic-analysis",
+      "test": "Captured an attestation report from the device and verified its signature.",
+      "tool": "lab harness 0.3",
+      "date": "2026-12-01",
+      "result": "confirms",
+      "observed": "ML-DSA-65 signature verified with the vendor public key"
+    },
+    {
+      "id": "lab-tpm-1",
+      "declaration": "tpm-kem",
+      "method": "instrumentation",
+      "test": "Traced the key-wrap command on the device bus.",
+      "tool": "bus tracer",
+      "date": "2026-12-03",
+      "result": "contradicts",
+      "observed_family": "rsa",
+      "observed": "RSA-OAEP key wrap observed"
+    },
+    {
+      "id": "lab-app-1",
+      "component": "crypto/vulnerable/ecdh",
+      "method": "instrumentation",
+      "test": "Traced the application handshake in a staging deployment.",
+      "tool": "tls tracer",
+      "date": "2026-12-04",
+      "result": "confirms",
+      "observed": "ECDHE P-256"
+    },
+    {
+      "id": "lab-app-2",
+      "component": "crypto/resistant/slh-dsa",
+      "method": "dynamic-analysis",
+      "test": "Looked for SLH-DSA signatures in release artefacts.",
+      "tool": "verifier",
+      "date": "2026-12-05",
+      "result": "inconclusive"
+    }
+  ]
+}

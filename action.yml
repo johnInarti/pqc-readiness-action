@@ -130,6 +130,44 @@ inputs:
     required: false
     default: ''
 
+  evidence-cbom:
+    description: >-
+      Path for a SECOND CycloneDX 1.6 CBOM in which every component carries its provenance in
+      `evidence.identity`: detected by this scan (source-code-analysis, manifest-analysis,
+      binary-analysis for parsed certificates, with an ordinal confidence), declared by a vendor
+      (attestation, only from `declarations`, marked unverified) or verified on a device
+      (dynamic-analysis or instrumentation, only from `verifications`), with file:line occurrences.
+      Deterministic: same repository and same input files, same bytes; no timestamp and no
+      serialNumber unless `evidence-timestamp: true`. Declarations never change findings, the
+      badge, the baseline, SARIF or any gate. Must stay inside the workspace. Empty (the default)
+      leaves every output exactly as in v1.6.0.
+    required: false
+    default: ''
+
+  declarations:
+    description: >-
+      Only with `evidence-cbom`: a JSON file of vendor declarations (cryptography the scan cannot
+      see: HSM, firmware, devices). Each one becomes a component with technique `attestation` and
+      `fractalai:unverified: true` until a verification confirms it. Validated strictly before the
+      scan (exit 2 and nothing written on any problem). Must be inside the workspace and not a
+      symbolic link. Format in the README.
+    required: false
+    default: ''
+
+  verifications:
+    description: >-
+      Only with `evidence-cbom`: a JSON file recording tests run on a device (dynamic analysis or
+      instrumentation) against a declaration or a detected component. The scanner does not run or
+      reproduce them; it records them as given, and a contradicting result is reported as a
+      conflict. Same validation and confinement as `declarations`.
+    required: false
+    default: ''
+
+  evidence-timestamp:
+    description: 'Only with `evidence-cbom`: `true` adds metadata.timestamp and a random serialNumber to the evidence CBOM, which then differs on every run. `false` (the default) keeps it deterministic.'
+    required: false
+    default: 'false'
+
   token:
     description: 'Token used only for uploading SARIF and posting the pull-request comment. Defaults to the job token.'
     required: false
@@ -166,6 +204,12 @@ outputs:
   p256-ca-certificates:
     description: 'Only when the repository contains X.509 certificates: number of distinct CA certificates (basicConstraints cA=TRUE) with an ECDSA P-256 key, which the Chrome Root Program (2026-12-03) plans to block in chains to its root store from 2027-03-15. Whether a certificate is served in such a chain cannot be known from a repository scan. An advisory only: it never adds to findings, the badge, the baseline or any gate.'
     value: ${{ steps.scan.outputs.p256-ca-certificates }}
+  evidence-cbom:
+    description: 'Only with `evidence-cbom`: path to the evidence CBOM.'
+    value: ${{ steps.scan.outputs.evidence-cbom }}
+  evidence-conflicts:
+    description: 'Only with `evidence-cbom`: number of device verifications that contradict a vendor declaration or a detected component. Informational: it never fails the step.'
+    value: ${{ steps.scan.outputs.evidence-conflicts }}
 
 runs:
   using: 'composite'
@@ -194,6 +238,10 @@ runs:
         PQC_CALENDAR: ${{ inputs.calendar }}
         PQC_CALENDAR_AS_OF: ${{ inputs.calendar-as-of }}
         PQC_ADVISORY: ${{ inputs.advisory }}
+        PQC_EVIDENCE_CBOM: ${{ inputs.evidence-cbom }}
+        PQC_DECLARATIONS: ${{ inputs.declarations }}
+        PQC_VERIFICATIONS: ${{ inputs.verifications }}
+        PQC_EVIDENCE_TIMESTAMP: ${{ inputs.evidence-timestamp }}
       run: node "$PQC_ACTION_PATH/scan.mjs"
 
     # Subida a code scanning por la API y no con github/codeql-action/upload-sarif, por una razón

@@ -358,6 +358,113 @@ A CA is recognised only by basicConstraints `cA=TRUE`: a self-signed certificate
 listed as possibly in scope (above), and a NOT self-signed certificate without it (an intermediate
 that relies on keyUsage alone) is listed as a leaf.
 
+## Evidence CBOM: found in the code, claimed by the vendor, measured on the device
+
+A CBOM that lists "ML-DSA" does not say how anyone knows. For cryptography bound to hardware (an HSM,
+a smart card, a TPM, the firmware of a device) the difference decides what you do next: a detection in
+source is a code change, a vendor's claim is at best a firmware update if the claim is true, and a
+device test that contradicts the claim may mean replacing the hardware.
+
+`evidence-cbom: <path>` writes a **second** CycloneDX 1.6 file in which every component carries its
+provenance in the standard `evidence.identity` field (`componentIdentityEvidence`), with file:line
+`evidence.occurrences`:
+
+| Tier | CycloneDX technique | Where it comes from | Confidence |
+|---|---|---|---|
+| detected | `source-code-analysis`, `manifest-analysis` | a text rule of this scanner matched code or a manifest | 0.6 |
+| detected | `binary-analysis` | an X.509 certificate parsed as DER | 0.9 |
+| detected | `other` | the text label of a key file (0.6); mentions in comments, docs, tests or forbidding lines, not counted (0.3) | 0.6 / 0.3 |
+| vendor-declared | `attestation` | **only** the `declarations` file you give; marked `fractalai:unverified: true` | 0.3 |
+| device-verified | `dynamic-analysis`, `instrumentation` | **only** the `verifications` file you give; this scanner does not run or reproduce the test | 0.6 |
+
+The confidence values are an **ordinal scale** with three fixed steps, assigned by the kind of
+evidence; they are not measured probabilities. A static match never gets `attestation` or a device
+technique, and a vendor claim never gets a static one.
+
+**Deterministic.** Same repository, same input files, same bytes: components sorted by `bom-ref`,
+occurrences by path and line, the walk sorted by name, no `timestamp` and no `serialNumber` (the
+specification asks for a serial that is unique per BOM even when the contents have not changed, which
+a value derived from the contents cannot honour). `evidence-timestamp: true` adds both, and the file
+then differs on every run. National profiles, the calendar and advisory maps stay in the main CBOM,
+because the calendar depends on the date. If the scan hits its deadline (`PQC_TIMEOUT_MS`) the result
+is truncated and says so in `fractalai:coverage_limits`; a truncated scan is not reproducible.
+
+**Vendor declarations never move a number.** A declared component (`crypto/declared/<id>`) is listed
+beside the detections, never merged into them: no declaration can remove, rename or lower a detected
+algorithm, and none changes `findings`, the badge, the baseline, SARIF, the report or any gate. A
+device test that contradicts a declaration or a detection is reported as `fractalai:evidence_conflict`
+and counted in the `evidence-conflicts` output; it never fails the step.
+`seal: true` signs and transmits only the main CBOM, as before; the evidence CBOM is never sent.
+
+**Parameter sets.** A declaration may name one (`ML-KEM-768`, `ML-DSA-65`, `SLH-DSA-SHA2-128s`,
+`Falcon-512`, `RSA-3072`, `P-384`, `X25519`, `Ed25519`, `ffdhe3072`, `AES-256-GCM`, `SHA-384`,
+`SHAKE256`...). It then fixes `parameterSetIdentifier` (or `curve` for ECDSA/ECDH, `mode` for AES),
+`nistQuantumSecurityLevel` (FIPS 203/204/205 tables) and, for ML-KEM, ML-DSA and SLH-DSA, the NIST
+OID. A parameter set of another family is refused (`X25519MLKEM768` under `ml-kem`, `X25519` under
+`dh`), and so are pre-standard names (`Kyber768`). When only the family is known, the level written is
+the **lowest** of the family (ML-KEM 1, ML-DSA 2, SLH-DSA 1), and `fractalai:nist_level_basis` says so.
+
+```json
+{
+  "kind": "pqc-readiness-scan declarations",
+  "version": 1,
+  "declarations": [
+    {
+      "id": "hsm-fw-4.2.1",
+      "family": "ml-dsa",
+      "parameter_set": "ML-DSA-65",
+      "component_type": "firmware",
+      "vendor": "Example Vendor",
+      "product": "ExampleHSM 9000",
+      "version": "4.2.1",
+      "statement": "Firmware 4.2.1 signs attestation reports with ML-DSA-65.",
+      "source_url": "https://vendor.example/advisories/2026-11",
+      "date": "2026-11-20"
+    }
+  ]
+}
+```
+
+```json
+{
+  "kind": "pqc-readiness-scan verifications",
+  "version": 1,
+  "verifications": [
+    {
+      "id": "lab-hsm-1",
+      "declaration": "hsm-fw-4.2.1",
+      "method": "dynamic-analysis",
+      "test": "Captured an attestation report and verified its signature.",
+      "tool": "lab harness 0.3",
+      "date": "2026-12-01",
+      "result": "confirms",
+      "observed": "ML-DSA-65 signature verified with the vendor public key"
+    }
+  ]
+}
+```
+
+`family` is one of the scanner's algorithm families: `rsa`, `ecdsa`, `ecdh`, `x25519`, `eddsa`, `dh`,
+`dsa`, `ml-dsa`, `ml-kem`, `slh-dsa`, `aes`, `sha2`, `sha3`, `fn-dsa`. A verification targets either a
+`declaration` id or a detected `component` bom-ref (`crypto/vulnerable/ecdh`, ...); `result` is
+`confirms`, `contradicts` or `inconclusive`. Full examples: `test/fixtures/evidence-inputs/`.
+
+Both files are **untrusted input** and fail closed (exit 2, nothing written): strict keys, sizes
+checked before reading (1 MiB, 500 entries), strict UTF-8, no control, bidirectional or invisible
+characters, `kind` required in the first 4096 characters (checked before the JSON is parsed), https
+source URLs without credentials, real calendar dates, no duplicate ids or repeated claims. The path
+must stay inside the working directory (or the Actions workspace) and must not go through a symbolic
+link. A JSON syntax error is reported by its kind only; no line of the file reaches the log. If the
+files live inside the scanned tree they are excluded from the scan and the exclusion is reported.
+
+**Minimum elements.** US Executive Order 14412 has CISA and NIST publishing minimum elements for a
+CBOM; they were not published when this version was written. The evidence CBOM uses only standard
+CycloneDX 1.6 fields, so it is ready to be mapped once they are; it makes no claim of meeting them.
+
+The output was validated against the official `bom-1.6.schema.json` (CycloneDX/specification, tag
+1.6.2, sha256 `18f57f74…ca5b37d`) with `test/schema-validate.mjs`, which pins the schema files by
+SHA-256 and also checks that the validator rejects broken copies.
+
 ## The ratchet: the gate you can actually switch on
 
 `fail-on-findings` is honest and unusable on day one. A real repository has hundreds of
@@ -492,6 +599,10 @@ jobs:
 | `calendar` | `false` | Add the dated deprecation calendar (NIST IR 8547, EO 14412, CNSA 2.0), years counted from the scan date. See [Deprecation calendar](#deprecation-calendar-dates-as-data-years-counted-from-the-scan). |
 | `calendar-as-of` | — | With `calendar`: count from this date (YYYY-MM-DD) instead of the scan date. |
 | `advisory` | — | Map the scan onto an advisory item by item: `nsa-immediate-actions`. |
+| `evidence-cbom` | — | Write a second, deterministic CycloneDX 1.6 CBOM with the provenance of every component (detected / vendor-declared / device-verified). Empty leaves every output exactly as in v1.6.0. See [Evidence CBOM](#evidence-cbom-found-in-the-code-claimed-by-the-vendor-measured-on-the-device). |
+| `declarations` | — | With `evidence-cbom`: JSON file of vendor declarations, emitted as `attestation`, marked unverified. |
+| `verifications` | — | With `evidence-cbom`: JSON file recording device tests (`dynamic-analysis` / `instrumentation`) against declarations or detections. |
+| `evidence-timestamp` | `false` | With `evidence-cbom`: add `metadata.timestamp` and a random `serialNumber` (the file is then no longer deterministic). |
 | `token` | job token | Used only for the SARIF upload and the pull-request comment. |
 
 ### Outputs
@@ -508,6 +619,8 @@ jobs:
 | `calendar-earliest-days` | Only with `calendar`: days to the earliest calendar date that applies to a family found in code. Negative once passed. |
 | `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
 | `p256-ca-certificates` | Only when the repository contains X.509 certificates: distinct CA certificates with an ECDSA P-256 key (Chrome Root Program policy, advisory). Never part of `findings`. |
+| `evidence-cbom` | Only with `evidence-cbom`: path to the evidence CBOM. |
+| `evidence-conflicts` | Only with `evidence-cbom`: device verifications that contradict a declaration or a detection. Informational; never fails the step. |
 
 ### It never counts itself
 

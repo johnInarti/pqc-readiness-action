@@ -1,0 +1,42 @@
+{
+  "kind": "pqc-readiness-scan declarations",
+  "version": 1,
+  "declarations": [
+    {
+      "id": "hsm-fw-4.2.1",
+      "family": "ml-dsa",
+      "parameter_set": "ML-DSA-65",
+      "component_type": "firmware",
+      "vendor": "Example Vendor",
+      "product": "ExampleHSM 9000",
+      "version": "4.2.1",
+      "statement": "Firmware 4.2.1 signs attestation reports with ML-DSA-65.",
+      "source_url": "https://vendor.example/advisories/2026-11",
+      "date": "2026-11-20"
+    },
+    {
+      "id": "gateway-tls",
+      "family": "ecdh",
+      "parameter_set": "P-256",
+      "component_type": "device",
+      "vendor": "Example Vendor",
+      "product": "Edge Gateway",
+      "version": "1.0",
+      "statement": "TLS key exchange uses ECDHE on P-256.",
+      "source_document": "Edge Gateway security target v1.0, section 6.2",
+      "date": "2026-11-21"
+    },
+    {
+      "id": "tpm-kem",
+      "family": "ml-kem",
+      "parameter_set": "ML-KEM-1024",
+      "component_type": "device",
+      "vendor": "Other Vendor",
+      "product": "Module T",
+      "version": "2.0",
+      "statement": "Module T 2.0 wraps keys with ML-KEM-1024.",
+      "source_url": "https://other.example/module-t/pqc",
+      "date": "2026-10-02"
+    }
+  ]
+}

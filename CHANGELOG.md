@@ -7,6 +7,49 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ## Unreleased
 
+### Evidence CBOM: found in the code, claimed by the vendor, measured on the device (opt-in)
+
+New input `evidence-cbom: <path>` writes a second CycloneDX 1.6 file in which every component says how
+it is known, in the standard `evidence.identity` (`componentIdentityEvidence`) field, with file:line
+`evidence.occurrences`. Asked for publicly on 5 December 2026: a CBOM that tells "detected" from
+"declared" from "verified".
+
+- **Detected** by this scan: `source-code-analysis` or `manifest-analysis` (text rules, confidence
+  0.6), `binary-analysis` (parsed X.509 DER, 0.9), `other` for key-file labels (0.6) and for mentions
+  that are not counted (0.3). The confidence is an ordinal scale with three fixed steps, not a measured
+  probability.
+- **Vendor-declared**: new input `declarations`, a JSON file of vendor claims for cryptography a
+  repository scan cannot see (HSM, firmware, devices). Each claim becomes `crypto/declared/<id>` with
+  technique `attestation`, confidence 0.3, `fractalai:unverified: true`. Never merged into a detection
+  and never counted: findings, badge, baseline, SARIF, report and gates are byte for byte the same with
+  or without it (a test proves it with a declaration that tries to whitewash a detected RSA).
+- **Device-verified**: new input `verifications`, records of `dynamic-analysis` or `instrumentation`
+  tests against a declaration or a detected component. The scanner does not run or reproduce them; it
+  records them as given (0.6) and says so. A contradicting result is a conflict
+  (`fractalai:evidence_conflict`, output `evidence-conflicts`), never support, and never fails the step.
+- **Deterministic**: no timestamp and no serialNumber, components sorted by bom-ref, occurrences by path
+  and line, the walk sorted by name. Same input, same bytes (golden file
+  `test/golden/evidence-v1/evidence-cbom.json`). `evidence-timestamp: true` adds both.
+- **Parameter sets** in declarations fix `parameterSetIdentifier` (`curve` for ECDSA/ECDH, `mode` for
+  AES), the NIST category (FIPS 203/204/205 tables) and the NIST OID for ML-KEM, ML-DSA and SLH-DSA. A
+  parameter set of another family, or a pre-standard name, is refused. In the evidence CBOM a
+  post-quantum family whose parameter set is not known gets the lowest category of the family (ML-KEM 1,
+  ML-DSA 2, SLH-DSA 1) with `fractalai:nist_level_basis`; the main CBOM is unchanged (it still writes 3).
+- **Fail-closed input**: strict keys, 1 MiB and 500 entries, strict UTF-8, no control, bidirectional or
+  invisible characters, `kind` checked before parsing, paths confined to the working directory or the
+  workspace and never through a symbolic link, JSON errors reported without echoing the file. Exit 2
+  and nothing written on any problem. Declaration and verification files inside the scanned tree are
+  excluded from the scan and the exclusion is reported.
+- **Validated** against the official CycloneDX 1.6 schema (tag 1.6.2, `bom-1.6.schema.json` sha256
+  `18f57f7482593bad9f21b4feed09084640cbeff419d62ad5090c5ceccca5b37d`) by `test/schema-validate.mjs`,
+  which pins the schema files and checks that broken copies are rejected. Ajv is not a dependency of
+  the action.
+- The CBOM minimum elements announced for CISA and NIST under US Executive Order 14412 were not
+  published when this was written; the evidence CBOM uses only standard CycloneDX 1.6 fields so it can
+  be mapped once they are.
+- Without `evidence-cbom` nothing changes: no module is imported and the frozen v1.3.0 and v1.4.0
+  outputs still match. The companion inputs are refused without it.
+
 ### National profile for Saudi Arabia: NCA NCS-2:2026, MODERATE and ADVANCED
 
 Two new profiles, `nca-ncs2-moderate` and `nca-ncs2-advanced`, from the National Cryptographic

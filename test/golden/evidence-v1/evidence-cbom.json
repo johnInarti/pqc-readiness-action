@@ -1,0 +1,937 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "bom-ref": "tool/pqc-readiness-scan",
+          "name": "pqc-readiness-scan",
+          "publisher": "FRACTAL AI S.A.S.",
+          "version": "1.6.0"
+        }
+      ]
+    },
+    "properties": [
+      {
+        "name": "fractalai:scope",
+        "value": "Static scan of manifests and source for quantum-vulnerable primitives, with the provenance of every item. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. Vendor declarations and device-test records are reproduced as given and marked as such. NOT a compliance certification."
+      },
+      {
+        "name": "fractalai:document",
+        "value": "Evidence CBOM, deterministic: the same repository and the same input files give the same bytes. No timestamp and no serialNumber (the specification asks a serial to be unique per BOM even when the contents have not changed, which a value derived from the contents cannot honour). National profiles, the deprecation calendar and advisory maps are in the main CBOM."
+      },
+      {
+        "name": "fractalai:minimum_elements",
+        "value": "The CBOM minimum elements announced for CISA and NIST under US Executive Order 14412 were not published when this version was written. This document uses CycloneDX 1.6 fields (cryptoProperties, evidence.identity, evidence.occurrences) so that it can be mapped once they are; no claim of meeting them is made."
+      },
+      {
+        "name": "fractalai:files_scanned",
+        "value": "5"
+      },
+      {
+        "name": "fractalai:occurrences_total",
+        "value": "8"
+      },
+      {
+        "name": "fractalai:coverage_limits",
+        "value": "No cap was hit: every matching file under the scanned path was read."
+      },
+      {
+        "name": "fractalai:evidence_tiers",
+        "value": "{\"tiers\":[\"detected\",\"vendor-declared\",\"device-verified\"],\"techniques\":\"detected = source-code-analysis | manifest-analysis | binary-analysis | other (from this scan); vendor-declared = attestation (only from the declarations file); device-verified = dynamic-analysis | instrumentation (only from the verifications file; never run by this scanner)\",\"confidence_scale\":\"ordinal, not a measured probability: high 0.9 (parsed X.509 structure), medium 0.6 (text rule in code, manifest or key-file label; device test recorded in the verifications file), low 0.3 (uncounted mention or unverified vendor statement)\",\"declarations\":3,\"declared_unverified\":2,\"declarations_verified_on_device\":1,\"detections_verified_on_device\":1,\"verifications\":4,\"conflicts\":1,\"verifications_without_component\":1,\"counts_toward_findings\":\"detected only\"}"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/certificate/e5216e97dd5fc19151f5467e4d2824cf467fc34d507cdb9ee4564f55c5956b85",
+      "name": "evidence-fixture root p256",
+      "cryptoProperties": {
+        "assetType": "certificate",
+        "certificateProperties": {
+          "subjectName": "CN=evidence-fixture root p256",
+          "issuerName": "CN=evidence-fixture root p256",
+          "notValidBefore": "2026-01-01T00:00:00.000Z",
+          "notValidAfter": "2036-01-01T00:00:00.000Z",
+          "certificateFormat": "X.509",
+          "certificateExtension": "pem"
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.9,
+            "concludedValue": "evidence-fixture root p256",
+            "methods": [
+              {
+                "technique": "binary-analysis",
+                "confidence": 0.9,
+                "value": "X.509 certificate parsed as DER with node:crypto X509Certificate (subject, issuer, validity and public key read from the structure); 1 location(s)"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "certs/ca.pem",
+            "line": 1
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:status",
+          "value": "policy-advisory"
+        },
+        {
+          "name": "fractalai:certificate_role",
+          "value": "CA, self-signed (root)"
+        },
+        {
+          "name": "fractalai:public_key",
+          "value": "ECDSA P-256 (prime256v1 / secp256r1)"
+        },
+        {
+          "name": "fractalai:sha256_fingerprint",
+          "value": "e5216e97dd5fc19151f5467e4d2824cf467fc34d507cdb9ee4564f55c5956b85"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:policy",
+          "value": "Chrome Root Program, posted 2026-12-03: \"starting at 00:00:00 UTC on March 15, 2027, Chrome plans to block TLS server authentication certificates that chain to a root in the Chrome Root Store if any CA certificate in the chain has an ECDSA P-256 (secp256r1) key.\" \"This covers roots and subordinate CAs (including cross-certificates).\""
+        },
+        {
+          "name": "fractalai:policy_source",
+          "value": "https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o/m/F3coxh88BgAJ"
+        },
+        {
+          "name": "fractalai:policy_read_on",
+          "value": "2026-12-04"
+        },
+        {
+          "name": "fractalai:policy_enforcement",
+          "value": "2027-03-15T00:00:00Z (Chrome 164 and higher, as stated)"
+        },
+        {
+          "name": "fractalai:cannot_know",
+          "value": "Whether this certificate is ever served in a TLS server-authentication chain that leads to a root in the Chrome Root Store cannot be known from a repository scan. A private, test or mTLS-only CA is outside the policy as written; a copy of a public CA certificate in the repository is not proof that it is in use."
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/declared/gateway-tls",
+      "name": "ECDH, declared for Edge Gateway 1.0",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0,
+          "curve": "P-256"
+        },
+        "oid": "1.3.132.1.12"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.3,
+            "concludedValue": "ECDH, declared for Edge Gateway 1.0",
+            "methods": [
+              {
+                "technique": "attestation",
+                "confidence": 0.3,
+                "value": "Vendor statement by Example Vendor, dated 2026-11-21, NOT verified by this scan: \"TLS key exchange uses ECDHE on P-256.\" Source: document: Edge Gateway security target v1.0, section 6.2"
+              }
+            ]
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:status",
+          "value": "vendor-declared"
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "vendor-declared"
+        },
+        {
+          "name": "fractalai:unverified",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:declaration_id",
+          "value": "gateway-tls"
+        },
+        {
+          "name": "fractalai:declared_family",
+          "value": "ecdh"
+        },
+        {
+          "name": "fractalai:declared_parameter_set",
+          "value": "P-256"
+        },
+        {
+          "name": "fractalai:family_quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:declared_vendor",
+          "value": "Example Vendor"
+        },
+        {
+          "name": "fractalai:declared_product",
+          "value": "Edge Gateway"
+        },
+        {
+          "name": "fractalai:declared_version",
+          "value": "1.0"
+        },
+        {
+          "name": "fractalai:declared_component_type",
+          "value": "device"
+        },
+        {
+          "name": "fractalai:declared_statement",
+          "value": "TLS key exchange uses ECDHE on P-256."
+        },
+        {
+          "name": "fractalai:declared_source",
+          "value": "document: Edge Gateway security target v1.0, section 6.2"
+        },
+        {
+          "name": "fractalai:declared_date",
+          "value": "2026-11-21"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/declared/hsm-fw-4.2.1",
+      "name": "ML-DSA (FIPS 204), declared for ExampleHSM 9000 4.2.1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 3,
+          "classicalSecurityLevel": 192,
+          "parameterSetIdentifier": "65"
+        },
+        "oid": "2.16.840.1.101.3.4.3.18"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "ML-DSA (FIPS 204), declared for ExampleHSM 9000 4.2.1",
+            "methods": [
+              {
+                "technique": "attestation",
+                "confidence": 0.3,
+                "value": "Vendor statement by Example Vendor, dated 2026-11-20, NOT verified by this scan: \"Firmware 4.2.1 signs attestation reports with ML-DSA-65.\" Source: https://vendor.example/advisories/2026-11"
+              },
+              {
+                "technique": "dynamic-analysis",
+                "confidence": 0.6,
+                "value": "Dynamic analysis on the device, as recorded in the verifications file (this scanner did not run or reproduce the test): Captured an attestation report from the device and verified its signature.; tool: lab harness 0.3; date 2026-12-01; result: confirms; observed: ML-DSA-65 signature verified with the vendor public key (verification lab-hsm-1)"
+              }
+            ]
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:status",
+          "value": "device-verified"
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "device-verified"
+        },
+        {
+          "name": "fractalai:unverified",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:declaration_id",
+          "value": "hsm-fw-4.2.1"
+        },
+        {
+          "name": "fractalai:declared_family",
+          "value": "ml-dsa"
+        },
+        {
+          "name": "fractalai:declared_parameter_set",
+          "value": "ML-DSA-65"
+        },
+        {
+          "name": "fractalai:family_quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:declared_vendor",
+          "value": "Example Vendor"
+        },
+        {
+          "name": "fractalai:declared_product",
+          "value": "ExampleHSM 9000"
+        },
+        {
+          "name": "fractalai:declared_version",
+          "value": "4.2.1"
+        },
+        {
+          "name": "fractalai:declared_component_type",
+          "value": "firmware"
+        },
+        {
+          "name": "fractalai:declared_statement",
+          "value": "Firmware 4.2.1 signs attestation reports with ML-DSA-65."
+        },
+        {
+          "name": "fractalai:declared_source",
+          "value": "https://vendor.example/advisories/2026-11"
+        },
+        {
+          "name": "fractalai:declared_date",
+          "value": "2026-11-20"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/declared/tpm-kem",
+      "name": "ML-KEM (FIPS 203), declared for Module T 2.0",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 5,
+          "classicalSecurityLevel": 256,
+          "parameterSetIdentifier": "1024"
+        },
+        "oid": "2.16.840.1.101.3.4.4.3"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.3,
+            "concludedValue": "ML-KEM (FIPS 203), declared for Module T 2.0",
+            "methods": [
+              {
+                "technique": "attestation",
+                "confidence": 0.3,
+                "value": "Vendor statement by Other Vendor, dated 2026-10-02, NOT verified by this scan: \"Module T 2.0 wraps keys with ML-KEM-1024.\" Source: https://other.example/module-t/pqc"
+              }
+            ]
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:status",
+          "value": "vendor-declared"
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "vendor-declared"
+        },
+        {
+          "name": "fractalai:unverified",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:declaration_id",
+          "value": "tpm-kem"
+        },
+        {
+          "name": "fractalai:declared_family",
+          "value": "ml-kem"
+        },
+        {
+          "name": "fractalai:declared_parameter_set",
+          "value": "ML-KEM-1024"
+        },
+        {
+          "name": "fractalai:family_quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:declared_vendor",
+          "value": "Other Vendor"
+        },
+        {
+          "name": "fractalai:declared_product",
+          "value": "Module T"
+        },
+        {
+          "name": "fractalai:declared_version",
+          "value": "2.0"
+        },
+        {
+          "name": "fractalai:declared_component_type",
+          "value": "device"
+        },
+        {
+          "name": "fractalai:declared_statement",
+          "value": "Module T 2.0 wraps keys with ML-KEM-1024."
+        },
+        {
+          "name": "fractalai:declared_source",
+          "value": "https://other.example/module-t/pqc"
+        },
+        {
+          "name": "fractalai:declared_date",
+          "value": "2026-10-02"
+        },
+        {
+          "name": "fractalai:verification",
+          "value": "Instrumentation on the device, as recorded in the verifications file (this scanner did not run or reproduce the test): Traced the key-wrap command on the device bus.; tool: bus tracer; date 2026-12-03; result: contradicts; observed: RSA-OAEP key wrap observed; observed family: rsa (verification lab-tpm-1)"
+        },
+        {
+          "name": "fractalai:evidence_conflict",
+          "value": "verification lab-tpm-1 (contradicts, observed rsa)"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/resistant/ml-kem",
+      "name": "ML-KEM (FIPS 203)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kem",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "encapsulate",
+            "decapsulate",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 1,
+          "classicalSecurityLevel": 128
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "ML-KEM (FIPS 203)",
+            "methods": [
+              {
+                "technique": "source-code-analysis",
+                "confidence": 0.6,
+                "value": "1 occurrence(s) in source code matched by this scanner's text rule (a pattern match, not a parse of the program)"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/server.js",
+            "line": 7
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "resistant"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:occurrences_in_code",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "false"
+        },
+        {
+          "name": "fractalai:nist_level_basis",
+          "value": "Lowest NIST category of the family: the parameter set was not determined, so a higher category is not claimed."
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/dependency",
+      "name": "Dependency implementing classical cryptography",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "unknown"
+          ]
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "Dependency implementing classical cryptography",
+            "methods": [
+              {
+                "technique": "manifest-analysis",
+                "confidence": 0.6,
+                "value": "1 occurrence(s) in a manifest or lockfile matched by this scanner's text rule"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "package.json",
+            "line": 5
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "inventory"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/ecdh",
+      "name": "ECDH",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "key-agree",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "keyderive",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.3.132.1.12"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "ECDH",
+            "methods": [
+              {
+                "technique": "source-code-analysis",
+                "confidence": 0.6,
+                "value": "3 occurrence(s) in source code matched by this scanner's text rule (a pattern match, not a parse of the program)"
+              },
+              {
+                "technique": "instrumentation",
+                "confidence": 0.6,
+                "value": "Instrumentation on the device, as recorded in the verifications file (this scanner did not run or reproduce the test): Traced the application handshake in a staging deployment.; tool: tls tracer; date 2026-12-04; result: confirms; observed: ECDHE P-256 (verification lab-app-1)"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/server.js",
+            "line": 5
+          },
+          {
+            "location": "app/server.js",
+            "line": 8
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "harvest"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "3"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "2"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected, device-verified"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/ecdsa",
+      "name": "ECDSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.10045.4.3.2"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "ECDSA",
+            "methods": [
+              {
+                "technique": "source-code-analysis",
+                "confidence": 0.6,
+                "value": "1 occurrence(s) in source code matched by this scanner's text rule (a pattern match, not a parse of the program)"
+              },
+              {
+                "technique": "other",
+                "confidence": 0.3,
+                "value": "1 mention(s) in comments, documentation, test material or lines that forbid the algorithm; not counted as findings"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/server.js",
+            "line": 5
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "deadline"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:mentions_not_counted",
+          "value": "0 in comments, 0 in documentation, 0 in test material, 1 in lines that forbid or remove the algorithm."
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/keymaterial",
+      "name": "X.509 / SSH key material (algorithm from label)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "unknown",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "unknown"
+          ]
+        }
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "X.509 / SSH key material (algorithm from label)",
+            "methods": [
+              {
+                "technique": "other",
+                "confidence": 0.6,
+                "value": "1 occurrence(s) in the text of a key or certificate file (a PEM label or SSH key type, not a parsed key)"
+              },
+              {
+                "technique": "other",
+                "confidence": 0.3,
+                "value": "1 mention(s) in comments, documentation, test material or lines that forbid the algorithm; not counted as findings"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "keys/id_rsa.pub",
+            "line": 1
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "inventory"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "1"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:mentions_not_counted",
+          "value": "1 in comments, 0 in documentation, 0 in test material, 0 in lines that forbid or remove the algorithm."
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected"
+        }
+      ]
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/vulnerable/rsa",
+      "name": "RSA",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "pke",
+          "executionEnvironment": "unknown",
+          "implementationPlatform": "generic",
+          "cryptoFunctions": [
+            "sign",
+            "verify",
+            "encrypt",
+            "decrypt",
+            "keygen"
+          ],
+          "nistQuantumSecurityLevel": 0
+        },
+        "oid": "1.2.840.113549.1.1.1"
+      },
+      "evidence": {
+        "identity": [
+          {
+            "field": "name",
+            "confidence": 0.6,
+            "concludedValue": "RSA",
+            "methods": [
+              {
+                "technique": "source-code-analysis",
+                "confidence": 0.6,
+                "value": "1 occurrence(s) in source code matched by this scanner's text rule (a pattern match, not a parse of the program)"
+              },
+              {
+                "technique": "other",
+                "confidence": 0.6,
+                "value": "1 occurrence(s) in the text of a key or certificate file (a PEM label or SSH key type, not a parsed key)"
+              },
+              {
+                "technique": "other",
+                "confidence": 0.3,
+                "value": "1 mention(s) in comments, documentation, test material or lines that forbid the algorithm; not counted as findings"
+              }
+            ],
+            "tools": [
+              "tool/pqc-readiness-scan"
+            ]
+          }
+        ],
+        "occurrences": [
+          {
+            "location": "app/server.js",
+            "line": 4
+          },
+          {
+            "location": "keys/id_rsa.pub",
+            "line": 1
+          }
+        ]
+      },
+      "properties": [
+        {
+          "name": "fractalai:quantum_vulnerable",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:status",
+          "value": "vulnerable"
+        },
+        {
+          "name": "fractalai:urgency",
+          "value": "harvest"
+        },
+        {
+          "name": "fractalai:occurrences",
+          "value": "2"
+        },
+        {
+          "name": "fractalai:matching_lines",
+          "value": "2"
+        },
+        {
+          "name": "fractalai:counts_toward_findings",
+          "value": "true"
+        },
+        {
+          "name": "fractalai:mentions_not_counted",
+          "value": "1 in comments, 0 in documentation, 0 in test material, 0 in lines that forbid or remove the algorithm."
+        },
+        {
+          "name": "fractalai:evidence_tier",
+          "value": "detected"
+        }
+      ]
+    }
+  ]
+}

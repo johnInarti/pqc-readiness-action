@@ -91,6 +91,29 @@ if (ADVISORY_RAW.trim()) {
   const mod = await import('./advisories.mjs');
   try { ADVISORIES = { mod, list: mod.loadAdvisories(ADVISORY_RAW) }; } catch (e) { console.error(`  advisory: ${cleanErr(e)}`); process.exit(2); }
 }
+/**
+ * Evidence CBOM (opt-in). A SECOND CycloneDX 1.6 file in which every component says how it is known:
+ * detected by this scan, declared by a vendor (attestation, from `declarations`) or verified on a
+ * device (from `verifications`). Deterministic: no timestamp and no serialNumber unless
+ * `evidence-timestamp: true`. Empty `evidence-cbom` = no module imported, every output as in v1.6.0.
+ * The companion inputs are refused without it, like calendar-as-of without calendar: silently
+ * ignoring a declarations file would let someone believe their vendor claims were recorded.
+ */
+const EVIDENCE_RAW = input('PQC_EVIDENCE_CBOM', 'evidence-cbom', '');
+const DECLARATIONS_RAW = input('PQC_DECLARATIONS', 'declarations', '');
+const VERIFICATIONS_RAW = input('PQC_VERIFICATIONS', 'verifications', '');
+const EVIDENCE_TS_RAW = input('PQC_EVIDENCE_TIMESTAMP', 'evidence-timestamp', 'false');
+let EVIDENCE = null;   // { mod, declarations, verifications, timestamp, inputs }
+if (EVIDENCE_RAW.trim()) {
+  if (EVIDENCE_TS_RAW !== 'true' && EVIDENCE_TS_RAW !== 'false') {
+    console.error('  evidence-timestamp: must be true or false.');
+    process.exit(2);
+  }
+  EVIDENCE = { mod: await import('./evidence.mjs'), declarations: [], verifications: [], timestamp: EVIDENCE_TS_RAW === 'true', inputs: new Set() };
+} else if (DECLARATIONS_RAW.trim() || VERIFICATIONS_RAW.trim() || EVIDENCE_TS_RAW === 'true') {
+  console.error('  declarations, verifications and evidence-timestamp only apply with evidence-cbom; refusing to ignore them silently.');
+  process.exit(2);
+}
 /** Los perfiles y el mapa de avisos usan la misma deteccion de conjuntos de parametros e hibridos. */
 let SUBJECT_DETECT = PROFILES ? PROFILES.mod : null;
 if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs');
@@ -163,6 +186,11 @@ const SARIF_OUT = SARIF_RAW ? safeOutPath(SARIF_RAW) : null;
 const REPORT_OUT = REPORT_RAW ? safeOutPath(REPORT_RAW) : null;
 const BADGE_OUT = BADGE_RAW ? safeOutPath(BADGE_RAW) : null;
 const BASELINE_PATH = BASELINE_RAW ? safeOutPath(BASELINE_RAW) : null;
+const EVIDENCE_OUT = EVIDENCE ? safeOutPath(EVIDENCE_RAW) : null;
+if (EVIDENCE_OUT && [OUT, SARIF_OUT, REPORT_OUT, BADGE_OUT, BASELINE_PATH].filter(Boolean).some((p) => path.resolve(p) === path.resolve(EVIDENCE_OUT))) {
+  console.error('  evidence-cbom: must differ from every other output path; it would overwrite another output.');
+  process.exit(2);
+}
 // Lo que se escribe es la ruta absoluta ya validada; lo que se PUBLICA como salida del paso y se
 // imprime es la que pidió quien nos llama, porque es la que su propio workflow sabe consumir
 // (`path: ${{ steps.x.outputs.cbom }}` en upload-artifact). Ya está validada, así que es segura.
@@ -360,6 +388,35 @@ const UNDER_REVIEW = [
     re: /(?<![A-Za-z])(?:Falcon[-_ ]?(?:padded[-_]?)?(?:512|1024)(?![0-9])|FN[-_]?DSA(?![A-Za-z])|fips[-_ ]?206(?![0-9])|pqcrypto[-_.]falcon|pqc\.crypto\.falcon)/i },
 ];
 
+/**
+ * Declarations and verifications (evidence CBOM). Loaded and validated BEFORE the scan, so a bad file
+ * stops the run with exit 2 and nothing written. Only algorithm families can be declared: key
+ * material and dependencies are not algorithms.
+ */
+const ALGO_FAMILIES = new Map([...VULNERABLE.filter((v) => v.id !== 'keymaterial' && v.id !== 'dependency'), ...RESISTANT, ...UNDER_REVIEW].map((d) => [d.id, d]));
+if (EVIDENCE) {
+  try {
+    if (DECLARATIONS_RAW.trim()) {
+      const abs = EVIDENCE.mod.safeInPath(DECLARATIONS_RAW, 'declarations');
+      EVIDENCE.declarations = EVIDENCE.mod.loadDeclarations(abs, ALGO_FAMILIES);
+      EVIDENCE.inputs.add(abs);
+    }
+    if (VERIFICATIONS_RAW.trim()) {
+      const abs = EVIDENCE.mod.safeInPath(VERIFICATIONS_RAW, 'verifications');
+      if (EVIDENCE.inputs.has(abs)) throw new Error('verifications: must be a different file from declarations');
+      EVIDENCE.verifications = EVIDENCE.mod.loadVerifications(abs, ALGO_FAMILIES, new Map(EVIDENCE.declarations.map((d) => [d.id, d])));
+      EVIDENCE.inputs.add(abs);
+    }
+    // An input that is also an output would be overwritten by this very run (the user's declarations
+    // replaced by a CBOM).
+    const outs = [OUT, SARIF_OUT, REPORT_OUT, BADGE_OUT, BASELINE_PATH, EVIDENCE_OUT].filter(Boolean).map((p) => path.resolve(p));
+    for (const i of EVIDENCE.inputs) if (outs.includes(i)) throw new Error('declarations and verifications must not be the same file as an output of this run');
+  } catch (e) {
+    console.error(`  ${String(e.message).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?')}`);
+    process.exit(2);
+  }
+}
+
 /** Nombres de manifiesto, como EXPRESIÓN. El conjunto anterior guardaba la cadena literal
  *  '*.csproj' y se consultaba con Set.has(nombreDeArchivo), así que el comodín era código muerto y
  *  ningún proyecto .NET se abría nunca. */
@@ -435,10 +492,10 @@ const MAX_LOCATIONS = 200;
  * apoyará en una cobertura que nunca existió.
  */
 const skipped = { fileCap: false, depthCap: 0, tooBig: 0, unreadable: 0, skippedDirs: new Set(),
-  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, nonCertDer: 0, pemCap: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0 };
+  longLines: 0, notUtf8: 0, deadline: false, byteBudget: false, ownOutput: 0, nonCertDer: 0, pemCap: 0, inventoryDoc: 0, profileDoc: 0, calendarDoc: 0, evidenceDoc: 0 };
 
 /** Rutas que este propio pase escribe. Se saltan siempre, pase lo que pase. */
-const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OUT].filter(Boolean).map((x) => path.resolve(x)));
+const OWN_OUTPUTS = new Set([OUT, SARIF_OUT, BASELINE_PATH, REPORT_OUT, BADGE_OUT, EVIDENCE_OUT].filter(Boolean).map((x) => path.resolve(x)));
 /** Un documento que ES un inventario (CycloneDX o SARIF), venga de nosotros o de otra herramienta. */
 // Se reconoce por CONTENIDO y no por nombre a proposito: un archivo de linea base renombrado, o
 // copiado a otra carpeta, seguia envenenando el barrido porque lleva dentro los identificadores de
@@ -448,6 +505,8 @@ const IS_INVENTORY_DOC = /"bomFormat"\s*:\s*"CycloneDX"|sarif-schema-2\.1\.0|"\$
 const IS_PROFILE_DOC = /"kind"\s*:\s*"pqc-readiness-scan national profile"/;
 /** El calendario y los mapas de avisos (v1.5.0): tambien citan textos oficiales. */
 const IS_CALENDAR_DOC = /"kind"\s*:\s*"pqc-readiness-scan (?:deprecation calendar|advisory map)"/;
+/** Declarations and verifications files (evidence CBOM): vendor claims and device-test records, not call sites. */
+const IS_EVIDENCE_DOC = /"kind"\s*:\s*"pqc-readiness-scan (?:declarations|verifications)"/;
 
 /** What data document a file IS, judged by its parsed structure, never by a substring.
  *  Red team round 6 (F4): two keys were enough to take ANY .json out of the scan, package.json included.
@@ -469,10 +528,13 @@ const BASELINE_KEYS = new Set(['tool', 'version', 'created_at', 'note', 'counts'
 const PROFILE_KEYS = new Set(['kind', 'id', 'name', 'country', 'authority', 'scope', 'disclaimer', 'sources', 'hybrid', 'targets', 'rules', 'security_level']);
 const CALENDAR_KEYS = new Set(['kind', 'compiled_on', 'maintenance', 'sources', 'classes', 'pending_revisions', 'rules']);
 const ADVISORY_KEYS = new Set(['kind', 'id', 'name', 'disclaimer', 'source', 'actions']);
+const DECLARATIONS_KEYS = new Set(['kind', 'version', 'declarations']);
+const VERIFICATIONS_KEYS = new Set(['kind', 'version', 'verifications']);
 function dataDocKind(f, text) {
   if (!/\.(?:json|sarif)$/i.test(f)) return null;
   if (MANIFEST_RE.test(path.basename(f))) return null;
-  if (!IS_INVENTORY_DOC.test(text.slice(0, 4096)) && !IS_PROFILE_DOC.test(text.slice(0, 4096)) && !IS_CALENDAR_DOC.test(text.slice(0, 4096))) return null;
+  if (!IS_INVENTORY_DOC.test(text.slice(0, 4096)) && !IS_PROFILE_DOC.test(text.slice(0, 4096)) && !IS_CALENDAR_DOC.test(text.slice(0, 4096))
+    && !IS_EVIDENCE_DOC.test(text.slice(0, 4096))) return null;
   let o;
   try { o = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return null; }
   if (!isPlainObject(o)) return null;
@@ -485,6 +547,9 @@ function dataDocKind(f, text) {
   if (o.kind === 'pqc-readiness-scan national profile' && keysWithin(o, PROFILE_KEYS)) return 'profileDoc';
   if (o.kind === 'pqc-readiness-scan deprecation calendar' && keysWithin(o, CALENDAR_KEYS)) return 'calendarDoc';
   if (o.kind === 'pqc-readiness-scan advisory map' && keysWithin(o, ADVISORY_KEYS)) return 'calendarDoc';
+  // Exact keys AND the array the kind needs: a file that only borrows the kind string stays scanned.
+  if (o.kind === 'pqc-readiness-scan declarations' && keysWithin(o, DECLARATIONS_KEYS) && Array.isArray(o.declarations)) return 'evidenceDoc';
+  if (o.kind === 'pqc-readiness-scan verifications' && keysWithin(o, VERIFICATIONS_KEYS) && Array.isArray(o.verifications)) return 'evidenceDoc';
   return null;
 }
 
@@ -493,6 +558,10 @@ function walk(dir, acc = [], depth = 0) {
   if (depth > MAX_DEPTH) { skipped.depthCap++; return acc; }
   let entries = [];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { skipped.unreadable++; return acc; }
+  // Evidence CBOM: the order of the walk decides which 200 locations are listed and which files a cap
+  // keeps, so it is fixed (by name, code unit order) for the document to be the same on every file
+  // system. Only in that mode, so the default outputs stay as v1.6.0 wrote them.
+  if (EVIDENCE) entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const e of entries) {
     if (acc.length >= MAX_FILES) { skipped.fileCap = true; break; }
     const p = path.join(dir, e.name);
@@ -658,6 +727,9 @@ for (const f of files) {
   // cualquiera que COMMITEE su CBOM, que es justo lo que recomendamos, envenenaria todos los pases
   // siguientes. Se excluye por ruta y, para los documentos ya commiteados, por contenido.
   if (OWN_OUTPUTS.has(path.resolve(f))) { skipped.ownOutput++; continue; }
+  // The declarations and verifications given to this run, whatever their extension: vendor claims are
+  // not call sites (their family ids would otherwise be counted as findings).
+  if (EVIDENCE && EVIDENCE.inputs.has(path.resolve(f))) { skipped.evidenceDoc++; continue; }
 
   let text = '';
   try {
@@ -709,6 +781,8 @@ for (const f of files) {
   const isDoc = DOC_EXT.has(ext);
   const isTestPath = TEST_PATH.test(rel);
   const lines = text.split('\n');
+  /** How a match in this file is known, for the evidence CBOM: a manifest, a key/certificate file's text, or source. */
+  const srcKind = isManifest ? 'manifest' : (KEYFILE_RE.test(base) || PEM_SKIP_FILE(base)) ? 'keyfile' : 'source';
 
   if (text.includes('-----BEGIN CERTIFICATE-----')) {
     const mod = await certModule();
@@ -760,13 +834,14 @@ for (const f of files) {
       if (!ms.length) continue;
       if (!found.has(v.id)) {
         found.set(v.id, { def: v, name: v.name, why: v.why, hits: [], lines: 0, codeLines: 0,
-          code: 0, comment: 0, doc: 0, test: 0, negated: 0, truncated: false });
+          code: 0, comment: 0, doc: 0, test: 0, negated: 0, truncated: false, bySrc: { source: 0, manifest: 0, keyfile: 0 } });
       }
       const e = found.get(v.id);
       e.lines++;
       let codeHere = 0;
       for (const m of ms) e[kindAt(m.index)]++;   // ocurrencias REALES: 10 menciones en una línea cuentan 10
       for (const m of ms) if (kindAt(m.index) === 'code') codeHere++;
+      e.bySrc[srcKind] += codeHere;
       if (codeHere) {
         // Contadas aparte: decir «1 ocurrencia en 2 líneas» porque una de ellas era una prohibición
         // es una contradicción en la misma frase, y quien la lea dejará de creerse el resto.
@@ -779,7 +854,20 @@ for (const f of files) {
       const ms = [...line.matchAll(asGlobal(r.re))];
       if (!ms.length) continue;
       if (!resistant.has(r.id)) resistant.set(r.id, { def: r, name: r.name, count: 0 });
-      resistant.get(r.id).count += ms.length;
+      const re0 = resistant.get(r.id);
+      re0.count += ms.length;
+      // The main CBOM counts every mention of a resistant family; the evidence CBOM also needs where the
+      // ones in code are, and which were only mentions.
+      if (EVIDENCE) {
+        re0.ev ||= { bySrc: { source: 0, manifest: 0, keyfile: 0 }, code: 0, aside: 0, hits: [], truncated: false };
+        let codeHere = 0;
+        for (const m of ms) { if (kindAt(m.index) === 'code') codeHere++; else re0.ev.aside++; }
+        if (codeHere) {
+          re0.ev.code += codeHere; re0.ev.bySrc[srcKind] += codeHere;
+          if (re0.ev.hits.length < MAX_LOCATIONS) re0.ev.hits.push({ file: rel, line: i + 1 });
+          else re0.ev.truncated = true;
+        }
+      }
     }
     // Mismo desglose de evidencia que los vulnerables: un aviso que se disparara por una mencion en
     // la documentacion seria ruido, y las ubicaciones solo se guardan cuando el uso es codigo real.
@@ -788,11 +876,12 @@ for (const f of files) {
       if (!ms.length) continue;
       if (!review.has(r.id)) {
         review.set(r.id, { def: r, name: r.name, hits: [], codeLines: 0,
-          code: 0, comment: 0, doc: 0, test: 0, negated: 0, truncated: false });
+          code: 0, comment: 0, doc: 0, test: 0, negated: 0, truncated: false, bySrc: { source: 0, manifest: 0, keyfile: 0 } });
       }
       const e = review.get(r.id);
       let codeHere = 0;
       for (const m of ms) { const k = kindAt(m.index); e[k]++; if (k === 'code') codeHere++; }
+      e.bySrc[srcKind] += codeHere;
       if (codeHere) {
         e.codeLines++;
         if (e.hits.length < MAX_LOCATIONS) e.hits.push({ file: rel, line: i + 1 });
@@ -892,9 +981,10 @@ const deliberateNotes = [];
 if (skipped.ownOutput) deliberateNotes.push(`${skipped.ownOutput} of this scan's own output file(s) were excluded on purpose`);
 if (skipped.inventoryDoc) deliberateNotes.push(`${skipped.inventoryDoc} existing CBOM/SARIF inventory document(s) were excluded on purpose: their algorithm names are report metadata, not call sites`);
 if (skipped.profileDoc) deliberateNotes.push(`${skipped.profileDoc} national-profile data file(s) were excluded on purpose: they quote national guides, they are not call sites`);
+if (skipped.evidenceDoc) deliberateNotes.push(`${skipped.evidenceDoc} declarations or verifications file(s) were excluded on purpose: they record vendor claims and device tests, they are not call sites`);
 if (skipped.calendarDoc) deliberateNotes.push(`${skipped.calendarDoc} deprecation-calendar or advisory-map data file(s) were excluded on purpose: they quote official texts, they are not call sites`);
 // The only note that carries names of the scanned repository. Kept as one value so seal can leave it out.
-const excludedNamesNote = excludedDocs.length ? `excluded data document(s): ${excludedDocs.map(mdCode).join(', ')}${skipped.inventoryDoc + skipped.profileDoc + skipped.calendarDoc > excludedDocs.length ? ' …' : ''}` : null;
+const excludedNamesNote = excludedDocs.length ? `excluded data document(s): ${excludedDocs.map(mdCode).join(', ')}${skipped.inventoryDoc + skipped.profileDoc + skipped.calendarDoc + skipped.evidenceDoc > excludedDocs.length ? ' …' : ''}` : null;
 if (excludedNamesNote) deliberateNotes.push(excludedNamesNote);
 if (skipped.deadline) truncationNotes.push(`the ${DEADLINE_MS}ms deadline was reached, so the scan is INCOMPLETE (raise PQC_TIMEOUT_MS)`);
 if (skipped.byteBudget) truncationNotes.push(`the ${MAX_TOTAL_BYTES}-byte total budget was reached, so the scan is INCOMPLETE`);
@@ -1004,10 +1094,109 @@ const cbom = {
   ],
 };
 
+/**
+ * Evidence CBOM: built from the same scan, before ANY file is written, so an internal inconsistency
+ * (a repeated bom-ref) stops the run with nothing on disk. It carries the scan itself and nothing that
+ * depends on the date: national profiles, the calendar and advisory maps stay in the main CBOM.
+ */
+let evidenceDoc = null;
+let evidenceEval = null;
+if (EVIDENCE) {
+  const EV = EVIDENCE.mod;
+  const occ = (hits) => hits.map((h) => ({ location: h.file, line: h.line }));
+  const withOcc = (identity, hits) => ({ identity, ...(hits.length ? { occurrences: occ(hits) } : {}) });
+  const truncatedProp = (t) => (t ? [{ name: 'fractalai:locations_truncated', value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count is the real total.` }] : []);
+  const levelOf = (def) => EV.withFamilyMinimum(assetBase(def), def);
+  const levelBasis = (def) => (EV.FAMILY_MIN_LEVEL[def.id] !== undefined ? [{ name: 'fractalai:nist_level_basis', value: EV.LEVEL_BASIS }] : []);
+  const detected = [
+    ...[...found.entries()].map(([id, e]) => ({
+      type: 'cryptographic-asset', 'bom-ref': `crypto/vulnerable/${id}`, name: e.name,
+      cryptoProperties: assetBase(e.def),
+      evidence: withOcc(EV.textIdentity(e.name, { ...e.bySrc, aside: asideOf(e) }), e.hits),
+      properties: [
+        { name: 'fractalai:quantum_vulnerable', value: 'true' },
+        { name: 'fractalai:status', value: 'vulnerable' },
+        { name: 'fractalai:urgency', value: e.def.urgency },
+        { name: 'fractalai:occurrences', value: String(codeOf(e)) },
+        { name: 'fractalai:matching_lines', value: String(e.codeLines) },
+        { name: 'fractalai:counts_toward_findings', value: codeOf(e) > 0 ? 'true' : 'false' },
+        ...(asideOf(e) ? [{ name: 'fractalai:mentions_not_counted', value: `${e.comment} in comments, ${e.doc} in documentation, ${e.test} in test material, ${e.negated} in lines that forbid or remove the algorithm.` }] : []),
+        ...truncatedProp(e.truncated),
+      ],
+    })),
+    ...[...resistant.entries()].map(([id, e]) => {
+      const x = e.ev || { bySrc: { source: 0, manifest: 0, keyfile: 0 }, code: 0, aside: 0, hits: [], truncated: false };
+      return {
+        type: 'cryptographic-asset', 'bom-ref': `crypto/resistant/${id}`, name: e.name,
+        cryptoProperties: levelOf(e.def),
+        evidence: withOcc(EV.textIdentity(e.name, { ...x.bySrc, aside: x.aside }), x.hits),
+        properties: [
+          { name: 'fractalai:quantum_vulnerable', value: 'false' },
+          { name: 'fractalai:status', value: 'resistant' },
+          { name: 'fractalai:occurrences', value: String(e.count) },
+          { name: 'fractalai:occurrences_in_code', value: String(x.code) },
+          { name: 'fractalai:counts_toward_findings', value: 'false' },
+          ...levelBasis(e.def),
+          ...truncatedProp(x.truncated),
+        ],
+      };
+    }),
+    ...[...review.entries()].map(([id, e]) => ({
+      type: 'cryptographic-asset', 'bom-ref': `crypto/under-review/${id}`, name: e.name,
+      cryptoProperties: levelOf(e.def),
+      evidence: withOcc(EV.textIdentity(e.name, { ...e.bySrc, aside: asideOf(e) }), e.hits),
+      properties: [
+        { name: 'fractalai:quantum_vulnerable', value: 'false' },
+        { name: 'fractalai:status', value: e.def.status },
+        { name: 'fractalai:status_label', value: 'under review' },
+        { name: 'fractalai:advisory', value: e.def.advisory.en },
+        { name: 'fractalai:occurrences', value: String(e.code) },
+        { name: 'fractalai:counts_toward_findings', value: 'false' },
+        ...levelBasis(e.def),
+        ...truncatedProp(e.truncated),
+      ],
+    })),
+    ...(certSum ? CERTS.mod.cbomComponents(certSum).map((c) => ({
+      ...c, evidence: { identity: EV.certificateIdentity(c.name, (c.evidence.occurrences || []).length), ...c.evidence },
+    })) : []),
+  ];
+  evidenceEval = EV.evaluate({ declarations: EVIDENCE.declarations, verifications: EVIDENCE.verifications, refs: new Set(detected.map((c) => c['bom-ref'])) });
+  for (const c of detected) EV.annotateDetected(c, evidenceEval.comps.get(c['bom-ref']));
+  const declared = evidenceEval.decls.map((x) => EV.declaredComponent(x, ALGO_FAMILIES.get(x.d.family), assetBase));
+  evidenceDoc = {
+    $schema: 'http://cyclonedx.org/schema/bom-1.6.schema.json',
+    bomFormat: 'CycloneDX',
+    specVersion: '1.6',
+    ...(EVIDENCE.timestamp ? { serialNumber: EV.randomSerial() } : {}),
+    version: 1,
+    metadata: {
+      ...(EVIDENCE.timestamp ? { timestamp: now } : {}),
+      tools: { components: [{ type: 'application', 'bom-ref': 'tool/pqc-readiness-scan', name: 'pqc-readiness-scan', publisher: 'FRACTAL AI S.A.S.', version: TOOL_VERSION }] },
+      properties: [
+        { name: 'fractalai:scope', value: 'Static scan of manifests and source for quantum-vulnerable primitives, with the provenance of every item. NOT a proof of absence: misses dynamic loading, vendored binaries, hardware modules and unrecognised abstractions. Vendor declarations and device-test records are reproduced as given and marked as such. NOT a compliance certification.' },
+        { name: 'fractalai:document', value: EVIDENCE.timestamp
+          ? 'Evidence CBOM, dated variant: metadata.timestamp and a random serialNumber were added on request (evidence-timestamp: true).'
+          : 'Evidence CBOM, deterministic: the same repository and the same input files give the same bytes. No timestamp and no serialNumber (the specification asks a serial to be unique per BOM even when the contents have not changed, which a value derived from the contents cannot honour). National profiles, the deprecation calendar and advisory maps are in the main CBOM.' },
+        { name: 'fractalai:minimum_elements', value: 'The CBOM minimum elements announced for CISA and NIST under US Executive Order 14412 were not published when this version was written. This document uses CycloneDX 1.6 fields (cryptoProperties, evidence.identity, evidence.occurrences) so that it can be mapped once they are; no claim of meeting them is made.' },
+        { name: 'fractalai:files_scanned', value: String(filesScanned) },
+        { name: 'fractalai:occurrences_total', value: String(totalHits) },
+        { name: 'fractalai:coverage_limits', value: coverageNotes.length ? coverageNotes.join('; ') : 'No cap was hit: every matching file under the scanned path was read.' },
+        EV.metadataProperty(evidenceEval),
+      ],
+    },
+    components: EV.sortDocument([...detected, ...declared]),
+  };
+  try { EV.assertUniqueRefs(evidenceDoc); } catch (e) { console.error(`  evidence-cbom: ${clean(e.message)}`); process.exit(2); }
+}
+
 // Crear el directorio si hace falta: `output: reports/cbom.json` es lo más natural que alguien
 // puede escribir, y antes reventaba con ENOENT después de haber hecho todo el trabajo.
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, JSON.stringify(cbom, null, 2) + '\n');
+if (evidenceDoc) {
+  fs.mkdirSync(path.dirname(EVIDENCE_OUT), { recursive: true });
+  fs.writeFileSync(EVIDENCE_OUT, JSON.stringify(evidenceDoc, null, 2) + '\n');
+}
 
 /**
  * Salida SARIF 2.1.0, opcional.
@@ -1454,6 +1643,12 @@ const dim = (s) => `\x1b[2m${s}\x1b[0m`;
 console.log('');
 console.log('  PQC Readiness Scan — quantum-vulnerable cryptography in this repository');
 console.log(dim(`  ${filesScanned} files scanned · CycloneDX CBOM written to ${clean(OUT_LABEL)}`));
+if (evidenceDoc) {
+  console.log(dim(`  Evidence CBOM (CycloneDX 1.6, ${EVIDENCE.timestamp ? 'dated' : 'deterministic'}) written to ${clean(EVIDENCE_RAW)}`));
+  for (const l of EVIDENCE.mod.logLines(evidenceEval, codeFamilies)) console.log(dim(l));
+  const ann = EVIDENCE.mod.annotation(evidenceEval);
+  if (ann && process.env.GITHUB_ACTIONS) console.log(ann);
+}
 console.log('');
 // La exclusion deliberada se dice en voz BAJA, pero se dice. Al separarla de la alarma deje de
 // imprimirse del todo, y entonces alguien que commitea su CBOM no tendria forma de saber por que no
@@ -1779,6 +1974,10 @@ if (gh) {
     ...(certSum ? [`p256-ca-certificates=${certSum.ca.length}`] : []),
   ];
   if (SARIF_OUT) { const d2 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex'); lines.push(`sarif<<${d2}`, SARIF_RAW, d2); }
+  if (evidenceDoc) {
+    const d3 = 'PQC_EOF_' + crypto.randomBytes(16).toString('hex');
+    lines.push(`evidence-cbom<<${d3}`, EVIDENCE_RAW, d3, `evidence-conflicts=${Number(evidenceEval.totals.conflicts) || 0}`);
+  }
   fs.appendFileSync(gh, lines.join('\n') + '\n');
 }
 const sum = process.env.GITHUB_STEP_SUMMARY;

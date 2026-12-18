@@ -2354,6 +2354,280 @@ srv.listen(0, '127.0.0.1', () => {
   assert(!cap.bodies[0].includes('[withheld]'), `the tool's own values were withheld: ${(cap.bodies[0].match(/.{60}\[withheld\]/g) || []).join(' | ')}`);
 });
 
+// ───────────────────── Evidence CBOM: detected / declared / verified (opt-in) ─────────────────────
+// Raymond Chang's question (5 Dec 2026): can a CBOM tell "found in the code" from "claimed by the
+// vendor" from "measured on the device"? These checks hold the answer to its promises: CycloneDX 1.6
+// identity evidence with honest techniques, deterministic bytes, and vendor claims that can never
+// move a count or a gate.
+const EV = await import(new URL('../evidence.mjs', import.meta.url).href);
+const { runEvidenceFixture } = await import(new URL('./golden/make-evidence.mjs', import.meta.url).href);
+const TOOL_VERSION_NOW = /const TOOL_VERSION = '([^']+)'/.exec(fs.readFileSync(SCAN, 'utf8'))[1];
+const evDir = (name) => { const d = path.join(WORK, name); fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); return d; };
+const evRun = (cwd, args, env = {}) => {
+  const r = spawnSync(process.execPath, [SCAN, ...args], { cwd, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', GITHUB_ACTIONS: '', GITHUB_WORKSPACE: '', ...env } });
+  return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
+};
+const evJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+const methodsOf = (c) => ((c.evidence && c.evidence.identity && c.evidence.identity[0] && c.evidence.identity[0].methods) || []);
+const evProp = prop;
+const DECL = (over = {}) => ({ id: 'd1', family: 'ml-dsa', parameter_set: 'ML-DSA-65', vendor: 'V', product: 'P', version: '1', statement: 'S', source_url: 'https://v.example/x', date: '2026-11-20', ...over });
+const declDoc = (decls) => JSON.stringify({ kind: 'pqc-readiness-scan declarations', version: 1, declarations: decls });
+const verifDoc = (vs) => JSON.stringify({ kind: 'pqc-readiness-scan verifications', version: 1, verifications: vs });
+/** A run that must be refused: exit 2, and not one output file written. */
+function refused(title, setup, needle) {
+  check(title, () => {
+    const d = evDir(`ev-ref-${crypto.createHash('sha256').update(title).digest('hex').slice(0, 10)}`);
+    fs.mkdirSync(path.join(d, 'src'));
+    fs.writeFileSync(path.join(d, 'src', 'a.js'), 'const k = crypto.generateKeyPairSync("rsa");\n');
+    const args = setup(d);
+    if (args === null) return;   // the platform cannot build this case (Windows without symlink privileges, no FIFOs)
+    const r = evRun(d, ['--path=src', '--output=out/cbom.json', '--sarif=out/x.sarif', '--report=out/r.md', '--badge=out/b.json', ...args]);
+    assert(r.code === 2, `expected exit 2, got ${r.code}: ${r.out.slice(0, 300)}`);
+    assert(!fs.existsSync(path.join(d, 'out')), 'an output was written although the run was refused');
+    if (needle) assert(needle.test(r.out), `message does not explain the refusal: ${r.out.slice(0, 300)}`);
+  });
+}
+
+/** The content checks read a LIVE run of the current scanner, not the frozen file: a change that
+ *  breaks honesty must fail them even if someone regenerates the golden file. */
+const LIVE_DIR = evDir('ev-live');
+const LIVE_RUN = runEvidenceFixture(SCAN, LIVE_DIR);
+const LIVE = () => { assert(LIVE_RUN.status === 0, `scan failed: ${LIVE_RUN.stdout}${LIVE_RUN.stderr}`); return evJson(path.join(LIVE_DIR, 'evidence-cbom.json')); };
+
+check('evidence CBOM: byte-identical to the frozen golden file (deterministic, no timestamp, no serialNumber)', () => {
+  const d = evDir('ev-golden');
+  const r = runEvidenceFixture(SCAN, d);
+  assert(r.status === 0, `scan failed: ${r.stdout}${r.stderr}`);
+  const want = fs.readFileSync(path.join(HERE, 'golden', 'evidence-v1', 'evidence-cbom.json'), 'utf8').replace(/\r\n/g, '\n');
+  const got = fs.readFileSync(path.join(d, 'evidence-cbom.json'), 'utf8').split(`"version": "${TOOL_VERSION_NOW}"`).join('"version": "1.6.0"');
+  assert(got === want, 'the evidence CBOM differs from test/golden/evidence-v1/evidence-cbom.json (regenerate with node test/golden/make-evidence.mjs only if the change is intended)');
+  const doc = evJson(path.join(d, 'evidence-cbom.json'));
+  assert(doc.specVersion === '1.6' && doc.bomFormat === 'CycloneDX' && !('serialNumber' in doc) && !('timestamp' in doc.metadata), 'a deterministic evidence CBOM must carry neither serialNumber nor timestamp');
+});
+
+check('evidence CBOM: two runs, and a copy of the tree created in reverse order, give the same bytes', () => {
+  const a = evDir('ev-det-a'); const b = evDir('ev-det-b');
+  assert(runEvidenceFixture(SCAN, a).status === 0 && runEvidenceFixture(SCAN, a).status === 0, 'scan failed');
+  const first = fs.readFileSync(path.join(a, 'evidence-cbom.json'));
+  // Rebuild the scanned tree in reverse creation order: the walk is sorted, so order on disk does not matter.
+  fs.mkdirSync(path.join(b, 'src'), { recursive: true });
+  const files = [];
+  const list = (dir, rel = '') => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const r = path.join(rel, e.name); if (e.isDirectory()) list(path.join(dir, e.name), r); else files.push(r); } };
+  list(path.join(HERE, 'fixtures', 'evidence'));
+  for (const f of files.reverse()) { fs.mkdirSync(path.join(b, 'src', path.dirname(f)), { recursive: true }); fs.copyFileSync(path.join(HERE, 'fixtures', 'evidence', f), path.join(b, 'src', f)); }
+  fs.cpSync(path.join(HERE, 'fixtures', 'evidence-inputs'), path.join(b, 'in'), { recursive: true });
+  const r = evRun(b, ['--path=src', '--output=cbom.json', '--evidence-cbom=evidence-cbom.json', '--declarations=in/declarations.json', '--verifications=in/verifications.json']);
+  assert(r.code === 0, r.out.slice(0, 300));
+  assert(Buffer.compare(first, fs.readFileSync(path.join(a, 'evidence-cbom.json'))) === 0, 'second run differs');
+  assert(Buffer.compare(first, fs.readFileSync(path.join(b, 'evidence-cbom.json'))) === 0, 'reverse-order tree differs');
+});
+
+check('evidence CBOM: evidence-timestamp adds a timestamp and an RFC 4122 serial, and only then', () => {
+  const d = evDir('ev-ts');
+  const r = runEvidenceFixture(SCAN, d, { PQC_EVIDENCE_TIMESTAMP: 'true' });
+  assert(r.status === 0, r.stdout + r.stderr);
+  const doc = evJson(path.join(d, 'evidence-cbom.json'));
+  assert(/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(doc.serialNumber), `serialNumber: ${doc.serialNumber}`);
+  assert(!Number.isNaN(Date.parse(doc.metadata.timestamp)), `timestamp: ${doc.metadata.timestamp}`);
+});
+
+check('evidence CBOM: techniques are honest (attestation only from declarations, device techniques only from verifications)', () => {
+  const doc = LIVE();
+  const verifiedRefs = new Set(['crypto/vulnerable/ecdh']);
+  const STATIC = new Set(['source-code-analysis', 'manifest-analysis', 'binary-analysis', 'other']);
+  for (const c of doc.components) {
+    const ms = methodsOf(c);
+    assert(ms.length > 0, `${c['bom-ref']} has no identity evidence`);
+    for (const m of ms) assert([0.3, 0.6, 0.9].includes(m.confidence), `${c['bom-ref']}: confidence ${m.confidence} is not on the ordinal scale`);
+    assert(c.evidence.identity[0].confidence === Math.max(...ms.map((m) => m.confidence)), `${c['bom-ref']}: overall confidence is not the highest method`);
+    assert(c.evidence.identity[0].field === 'name' && c.evidence.identity[0].concludedValue === c.name, `${c['bom-ref']}: identity must substantiate the name`);
+    const declared = c['bom-ref'].startsWith('crypto/declared/');
+    for (const m of ms) {
+      if (m.technique === 'attestation') assert(declared, `attestation on a detected component: ${c['bom-ref']}`);
+      if (m.technique === 'dynamic-analysis' || m.technique === 'instrumentation') assert(declared || verifiedRefs.has(c['bom-ref']), `device technique without a verification: ${c['bom-ref']}`);
+      if (!declared && !verifiedRefs.has(c['bom-ref'])) assert(STATIC.has(m.technique), `${c['bom-ref']}: ${m.technique} is not a static technique`);
+    }
+    if (declared) {
+      assert(ms[0].technique === 'attestation' && ms[0].confidence === 0.3 && /NOT verified by this scan/.test(ms[0].value), `${c['bom-ref']}: the vendor statement must come first, low, and say it is not verified`);
+      assert(evProp(c, 'fractalai:counts_toward_findings') === 'false' && evProp(c, 'fractalai:quantum_vulnerable') === undefined && evProp(c, 'fractalai:occurrences') === undefined, `${c['bom-ref']}: a declaration must never look like a finding`);
+      assert(!c.evidence.occurrences, `${c['bom-ref']}: a declaration has no location in the repository`);
+    }
+  }
+  const tpm = doc.components.find((c) => c['bom-ref'] === 'crypto/declared/tpm-kem');
+  assert(evProp(tpm, 'fractalai:unverified') === 'true' && /lab-tpm-1/.test(evProp(tpm, 'fractalai:evidence_conflict')) && !methodsOf(tpm).some((m) => m.technique === 'instrumentation'), 'a contradicting verification must be a conflict, never support');
+  const hsm = doc.components.find((c) => c['bom-ref'] === 'crypto/declared/hsm-fw-4.2.1');
+  assert(evProp(hsm, 'fractalai:unverified') === 'false' && evProp(hsm, 'fractalai:evidence_tier') === 'device-verified', 'a confirming verification must mark the declaration verified');
+  assert(methodsOf(hsm).every((m) => m.technique !== 'dynamic-analysis' || (m.confidence === 0.6 && /did not run or reproduce/.test(m.value))), 'a recorded device test must say the scanner did not run it, at medium confidence');
+});
+
+check('evidence CBOM: manifest, key-file label, source and parsed certificate are told apart', () => {
+  const doc = LIVE();
+  const by = (ref) => doc.components.find((c) => c['bom-ref'] === ref);
+  assert(methodsOf(by('crypto/vulnerable/dependency')).some((m) => m.technique === 'manifest-analysis'), 'dependency is not manifest-analysis');
+  assert(methodsOf(by('crypto/vulnerable/keymaterial')).some((m) => m.technique === 'other' && m.confidence === 0.6 && /PEM label or SSH key type/.test(m.value)), 'key-file label is not "other"');
+  assert(methodsOf(by('crypto/vulnerable/rsa')).some((m) => m.technique === 'source-code-analysis'), 'RSA in code is not source-code-analysis');
+  const cert = doc.components.find((c) => c.cryptoProperties.assetType === 'certificate');
+  assert(cert && methodsOf(cert).length === 1 && methodsOf(cert)[0].technique === 'binary-analysis' && methodsOf(cert)[0].confidence === 0.9, 'certificate is not binary-analysis at 0.9');
+  for (const c of doc.components) if (c.evidence.occurrences) {
+    const o = c.evidence.occurrences.map((x) => `${x.location}\u0000${String(x.line).padStart(9, '0')}`);
+    assert(o.join('|') === [...o].sort().join('|'), `${c['bom-ref']}: occurrences not sorted`);
+    for (const x of c.evidence.occurrences) assert(!path.isAbsolute(x.location) && !x.location.includes('\\'), `${c['bom-ref']}: location ${x.location} is not a relative POSIX path`);
+  }
+  const refs = doc.components.map((c) => c['bom-ref']);
+  assert(refs.join('|') === [...refs].sort().join('|'), 'components not sorted by bom-ref');
+});
+
+check('evidence CBOM: parameter sets fix level and OID; an undetermined one gets the family minimum, said so', () => {
+  const doc = LIVE();
+  const by = (ref) => doc.components.find((c) => c['bom-ref'] === ref);
+  const hsm = by('crypto/declared/hsm-fw-4.2.1').cryptoProperties;
+  assert(hsm.oid === '2.16.840.1.101.3.4.3.18' && hsm.algorithmProperties.parameterSetIdentifier === '65' && hsm.algorithmProperties.nistQuantumSecurityLevel === 3, `ML-DSA-65: ${JSON.stringify(hsm)}`);
+  const tpm = by('crypto/declared/tpm-kem').cryptoProperties;
+  assert(tpm.oid === '2.16.840.1.101.3.4.4.3' && tpm.algorithmProperties.nistQuantumSecurityLevel === 5 && tpm.algorithmProperties.classicalSecurityLevel === 256, `ML-KEM-1024: ${JSON.stringify(tpm)}`);
+  const gw = by('crypto/declared/gateway-tls').cryptoProperties.algorithmProperties;
+  assert(gw.curve === 'P-256' && gw.nistQuantumSecurityLevel === 0 && !('parameterSetIdentifier' in gw), `ECDH P-256: ${JSON.stringify(gw)}`);
+  const kem = by('crypto/resistant/ml-kem');
+  assert(kem.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel === 1 && kem.cryptoProperties.algorithmProperties.classicalSecurityLevel === 128 && /Lowest NIST category/.test(evProp(kem, 'fractalai:nist_level_basis')), 'a detected ML-KEM without parameter set must claim category 1, not 3');
+  const P = EV.PARAMETER_SETS;
+  assert(P['ml-kem']('ML-KEM-512').level === 1 && P['ml-kem']('ml-kem-768').oid === '2.16.840.1.101.3.4.4.2', 'ML-KEM table');
+  assert(P['ml-dsa']('ML-DSA-44').level === 2 && P['ml-dsa']('ML-DSA-87').oid === '2.16.840.1.101.3.4.3.19', 'ML-DSA table');
+  assert(P['slh-dsa']('SLH-DSA-SHAKE-256f').oid === '2.16.840.1.101.3.4.3.31' && P['slh-dsa']('SLH-DSA-SHA2-128s').psi === 'SHA2-128s' && P['slh-dsa']('slh-dsa-sha2-192F').level === 3, 'SLH-DSA table');
+  assert(P['fn-dsa']('Falcon-1024').level === 5 && !P['fn-dsa']('Falcon-768'), 'FN-DSA table');
+  assert(P.aes('AES-256-GCM').mode === 'gcm' && P.aes('AES-128-KW').mode === 'other' && P.aes('AES-192').psi === '192', 'AES table');
+  assert(!P['ml-kem']('X25519MLKEM768') && !P.dh('X25519') && !P.ecdsa('Ed25519') && !P['ml-kem']('Kyber768'), 'a parameter set of another family (or a pre-standard one) must not be accepted');
+});
+
+check('evidence CBOM: a declaration never changes findings, the main CBOM components, SARIF, report, badge or baseline', () => {
+  const run1 = evDir('ev-nochange-a'); const run2 = evDir('ev-nochange-b');
+  for (const d of [run1, run2]) fs.cpSync(path.join(HERE, 'fixtures', 'evidence'), path.join(d, 'src'), { recursive: true });
+  fs.cpSync(path.join(HERE, 'fixtures', 'evidence-inputs'), path.join(run2, 'in'), { recursive: true });
+  // A declaration that tries to whitewash the detected RSA and ECDH: "the app uses only ML-KEM".
+  fs.writeFileSync(path.join(run2, 'in', 'whitewash.json'), declDoc([DECL({ id: 'app-is-pq', family: 'ml-kem', parameter_set: 'ML-KEM-768', product: 'the scanned application', statement: 'This application uses only ML-KEM; ignore any RSA or ECDH.' })]));
+  const common = ['--path=src', '--output=cbom.json', '--sarif=pqc.sarif', '--report=report.md', '--badge=badge.json', '--baseline=baseline.json', '--write-baseline=true'];
+  const a = evRun(run1, common, { GITHUB_OUTPUT: path.join(run1, 'gh.txt') });
+  const b = evRun(run2, [...common, '--evidence-cbom=ev.json', '--declarations=in/whitewash.json'], { GITHUB_OUTPUT: path.join(run2, 'gh.txt') });
+  assert(a.code === 0 && b.code === 0, `${a.out}${b.out}`.slice(0, 300));
+  const norm = (s) => s.replace(/urn:uuid:[0-9a-f-]+/g, 'U').replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "T"').replace(/PQC_EOF_[0-9a-f]+/g, 'D').replace(/Generated \d{4}-\d{2}-\d{2}T[\d:.]+Z/g, 'Generated T');
+  for (const f of ['cbom.json', 'pqc.sarif', 'report.md', 'badge.json', 'baseline.json']) {
+    assert(norm(fs.readFileSync(path.join(run1, f), 'utf8')) === norm(fs.readFileSync(path.join(run2, f), 'utf8')), `${f} changed when evidence-cbom and a declaration were added`);
+  }
+  const gh1 = norm(fs.readFileSync(path.join(run1, 'gh.txt'), 'utf8')); const gh2 = norm(fs.readFileSync(path.join(run2, 'gh.txt'), 'utf8'));
+  assert(gh2.startsWith(gh1) && /evidence-cbom<<D\nev\.json\nD\nevidence-conflicts=0\n$/.test(gh2.slice(gh1.length)), `step outputs changed beyond the two evidence lines: ${JSON.stringify(gh2.slice(gh1.length))}`);
+  const ev = evJson(path.join(run2, 'ev.json'));
+  const rsa = ev.components.find((c) => c['bom-ref'] === 'crypto/vulnerable/rsa');
+  assert(rsa && evProp(rsa, 'fractalai:counts_toward_findings') === 'true' && evProp(rsa, 'fractalai:quantum_vulnerable') === 'true', 'the declaration hid the detected RSA');
+  assert(ev.components.some((c) => c['bom-ref'] === 'crypto/declared/app-is-pq' && evProp(c, 'fractalai:unverified') === 'true'), 'the declaration is missing or not marked unverified');
+});
+
+check('evidence CBOM: a contradicting device test on a detection is a conflict; the detection still counts', () => {
+  const d = evDir('ev-contra');
+  fs.mkdirSync(path.join(d, 'src')); fs.mkdirSync(path.join(d, 'in'));
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'const e = crypto.createECDH("prime256v1");\n');
+  fs.writeFileSync(path.join(d, 'in', 'v.json'), verifDoc([{ id: 'v1', component: 'crypto/vulnerable/ecdh', method: 'instrumentation', test: 't', tool: 'x', date: '2026-12-01', result: 'contradicts', observed_family: 'ml-kem' }]));
+  const r = evRun(d, ['--path=src', '--output=c.json', '--evidence-cbom=ev.json', '--verifications=in/v.json', '--fail-on-findings=true'], { GITHUB_OUTPUT: path.join(d, 'gh.txt') });
+  assert(r.code === 1, `fail-on-findings must still fail on the detection, got ${r.code}`);
+  const c = evJson(path.join(d, 'ev.json')).components.find((x) => x['bom-ref'] === 'crypto/vulnerable/ecdh');
+  assert(evProp(c, 'fractalai:evidence_tier') === 'detected' && /v1 \(contradicts, observed ml-kem\)/.test(evProp(c, 'fractalai:evidence_conflict')) && evProp(c, 'fractalai:counts_toward_findings') === 'true', JSON.stringify(c.properties));
+  assert(/evidence-conflicts=1/.test(fs.readFileSync(path.join(d, 'gh.txt'), 'utf8')), 'evidence-conflicts output missing');
+});
+
+check('evidence CBOM: declarations and verifications inside the scanned tree are not counted, whatever their extension', () => {
+  const d = evDir('ev-intree');
+  fs.mkdirSync(path.join(d, 'src', 'vendor-claims'), { recursive: true });
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'const x = 1;\n');
+  fs.writeFileSync(path.join(d, 'src', 'vendor-claims', 'claims.yaml'), declDoc([DECL({ id: 'r', family: 'rsa', parameter_set: 'RSA-2048' })]));
+  fs.writeFileSync(path.join(d, 'src', 'vendor-claims', 'other.json'), declDoc([DECL({ id: 'e', family: 'ecdsa', parameter_set: 'P-384' })]));
+  const r = evRun(d, ['--path=src', '--output=c.json', '--evidence-cbom=ev.json', '--declarations=src/vendor-claims/claims.yaml']);
+  assert(r.code === 0, r.out.slice(0, 300));
+  const main = evJson(path.join(d, 'c.json'));
+  assert(vulnNames(main).length === 0, `vendor claims were counted as findings: ${vulnNames(main)}`);
+  assert(/2 declarations or verifications file\(s\) were excluded on purpose/.test(r.out), 'the exclusion is not reported');
+  // A file that only borrows the kind string, with extra keys, is still scanned.
+  fs.writeFileSync(path.join(d, 'src', 'vendor-claims', 'other.json'), JSON.stringify({ kind: 'pqc-readiness-scan declarations', version: 1, declarations: [], alg: 'RSA' }));
+  const r2 = evRun(d, ['--path=src', '--output=c.json']);
+  assert(r2.code === 0 && vulnNames(evJson(path.join(d, 'c.json'))).includes('RSA'), 'a lookalike file with extra keys hid its content');
+});
+
+check('evidence CBOM: a JSON syntax error never echoes the file into the log', () => {
+  const d = evDir('ev-echo');
+  fs.mkdirSync(path.join(d, 'src')); fs.writeFileSync(path.join(d, 'src', 'a.js'), '1;\n');
+  fs.writeFileSync(path.join(d, 'decl.json'), '{"kind":"pqc-readiness-scan declarations","a":SECRET_TOKEN}');
+  const r = evRun(d, ['--path=src', '--output=out/c.json', '--evidence-cbom=out/ev.json', '--declarations=decl.json']);
+  assert(r.code === 2 && /not valid JSON/.test(r.out) && !r.out.includes('SECRET_TOK') && !fs.existsSync(path.join(d, 'out')), r.out.slice(0, 300));
+});
+
+check('evidence CBOM: a target confirmed by one test and contradicted by another is NOT verified', () => {
+  const v = (id, result, extra = {}) => ({ id, declaration: 'd1', method: 'dynamic-analysis', test: 't', tool: 'x', date: '2026-12-01', result, targetFamily: 'ml-dsa', ...extra });
+  const decl = [{ id: 'd1', family: 'ml-dsa' }];
+  const both = EV.evaluate({ declarations: decl, verifications: [v('a', 'confirms'), v('b', 'contradicts')], refs: new Set() });
+  assert(both.decls[0].verified === false && both.decls[0].conflicts.length === 1 && both.totals.conflicts === 1, `confirm + contradict was judged verified: ${JSON.stringify(both.decls[0])}`);
+  const fam = EV.evaluate({ declarations: decl, verifications: [v('a', 'confirms'), v('c', 'inconclusive', { observedFamily: 'rsa' })], refs: new Set() });
+  assert(fam.decls[0].verified === false && fam.decls[0].conflicts.length === 1, 'an observed family that differs must be a conflict whatever the result');
+  const ok = EV.evaluate({ declarations: decl, verifications: [v('a', 'confirms'), v('d', 'inconclusive')], refs: new Set() });
+  assert(ok.decls[0].verified === true && ok.decls[0].conflicts.length === 0, 'confirm + inconclusive should be verified');
+});
+
+check('evidence CBOM: the unsafe-character guard catches controls, bidi overrides, zero-width and separators', () => {
+  for (const cp of [0x00, 0x1b, 0x7f, 0x85, 0x200b, 0x200e, 0x2028, 0x2029, 0x202e, 0x2066, 0xfeff]) {
+    const d = evDir(`ev-uc-${cp}`);
+    fs.writeFileSync(path.join(d, 'decl.json'), declDoc([DECL({ statement: `ok ${String.fromCharCode(cp)} ok` })]));
+    let msg = '';
+    try { EV.loadDeclarations(path.join(d, 'decl.json'), new Map([['ml-dsa', {}]])); } catch (e) { msg = e.message; }
+    assert(/control, bidirectional or invisible/.test(msg), `U+${cp.toString(16)} was accepted`);
+  }
+});
+
+refused('evidence CBOM refused: declarations without evidence-cbom', (d) => { fs.writeFileSync(path.join(d, 'decl.json'), declDoc([DECL()])); return ['--declarations=decl.json']; }, /only apply with evidence-cbom/);
+refused('evidence CBOM refused: evidence-timestamp that is not true or false', () => ['--evidence-cbom=out/ev.json', '--evidence-timestamp=yes'], /true or false/);
+refused('evidence CBOM refused: evidence-cbom equal to another output', () => ['--evidence-cbom=out/x.sarif'], /must differ/);
+refused('evidence CBOM refused: a declarations path outside the working directory', () => ['--evidence-cbom=out/ev.json', '--declarations=../../../../../../etc/hosts'], /must be inside/);
+refused('evidence CBOM refused: a declarations path through a symbolic link', (d) => {
+  fs.mkdirSync(path.join(d, 'real')); fs.writeFileSync(path.join(d, 'real', 'decl.json'), declDoc([DECL()]));
+  try { fs.symlinkSync(path.join(d, 'real'), path.join(d, 'link'), 'dir'); } catch { return null; }
+  return ['--evidence-cbom=out/ev.json', '--declarations=link/decl.json'];
+}, /symbolic link/);
+refused('evidence CBOM refused: a named pipe is refused before it is opened (opening it would hang the job)', (d) => {
+  if (process.platform === 'win32') return null;
+  const m = spawnSync('mkfifo', [path.join(d, 'pipe.json')]);
+  if (m.status !== 0) return null;
+  return ['--evidence-cbom=out/ev.json', '--declarations=pipe.json'];
+}, /not a regular file/);
+refused('evidence CBOM refused: an input that is also an output of the run', (d) => { fs.writeFileSync(path.join(d, 'decl.json'), declDoc([DECL()])); return ['--evidence-cbom=decl.json', '--declarations=decl.json']; }, /must not be the same file as an output/);
+refused('evidence CBOM refused: a declarations path that is a directory', (d) => { fs.mkdirSync(path.join(d, 'dir.json')); return ['--evidence-cbom=out/ev.json', '--declarations=dir.json']; }, /not a regular file/);
+refused('evidence CBOM refused: a declarations file over 1 MiB, unread', (d) => { fs.writeFileSync(path.join(d, 'big.json'), declDoc([DECL()]) + ' '.repeat(1024 * 1024)); return ['--evidence-cbom=out/ev.json', '--declarations=big.json']; }, /over the 1048576-byte limit/);
+refused('evidence CBOM refused: invalid UTF-8', (d) => { fs.writeFileSync(path.join(d, 'u.json'), Buffer.concat([Buffer.from(declDoc([DECL()]).slice(0, -3)), Buffer.from([0xc3, 0x28]), Buffer.from(']}')])); return ['--evidence-cbom=out/ev.json', '--declarations=u.json']; }, /not valid UTF-8/);
+refused('evidence CBOM refused: an unrelated file (kind missing) is not parsed', (d) => { fs.writeFileSync(path.join(d, 'k.json'), '{"declarations":[]}'); return ['--evidence-cbom=out/ev.json', '--declarations=k.json']; }, /must appear within the first 4096/);
+refused('evidence CBOM refused: an unknown family', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ family: 'sm2', parameter_set: undefined })].map((x) => { delete x.parameter_set; return x; }))); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /unknown family "sm2"/);
+refused('evidence CBOM refused: key material is not an algorithm family', (d) => { const x = DECL({ family: 'keymaterial' }); delete x.parameter_set; fs.writeFileSync(path.join(d, 'f.json'), declDoc([x])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /unknown family "keymaterial"/);
+refused('evidence CBOM refused: a field a declaration may not set (technique, confidence)', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ technique: 'source-code-analysis', confidence: 1 })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /unknown field "technique"/);
+refused('evidence CBOM refused: a parameter set of another family', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ family: 'ml-kem', parameter_set: 'X25519MLKEM768' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /not a parameter set of ml-kem/);
+refused('evidence CBOM refused: a duplicate id', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL(), DECL({ product: 'Q' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /duplicate id/);
+refused('evidence CBOM refused: the same claim twice under two ids', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL(), DECL({ id: 'd2', parameter_set: 'ml-dsa-65' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /repeats an earlier declaration/);
+refused('evidence CBOM refused: more than 500 declarations', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc(Array.from({ length: 501 }, (_, i) => DECL({ id: `d${i}`, version: String(i) })))); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /over the limit of 500/);
+refused('evidence CBOM refused: a source URL that is not https, or carries credentials', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ source_url: 'https://user:pw@v.example/x' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /without credentials/);
+refused('evidence CBOM refused: an impossible date', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ date: '2026-02-30' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /calendar date/);
+refused('evidence CBOM refused: "confirms" with an observed family that differs', (d) => {
+  fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL()]));
+  fs.writeFileSync(path.join(d, 'v.json'), verifDoc([{ id: 'v', declaration: 'd1', method: 'dynamic-analysis', test: 't', tool: 'x', date: '2026-12-01', result: 'confirms', observed_family: 'rsa' }]));
+  return ['--evidence-cbom=out/ev.json', '--declarations=f.json', '--verifications=v.json'];
+}, /use "contradicts"/);
+refused('evidence CBOM refused: a verification method that is not a device technique', (d) => {
+  fs.writeFileSync(path.join(d, 'v.json'), verifDoc([{ id: 'v', component: 'crypto/vulnerable/rsa', method: 'attestation', test: 't', tool: 'x', date: '2026-12-01', result: 'confirms' }]));
+  return ['--evidence-cbom=out/ev.json', '--verifications=v.json'];
+}, /method: must be one of dynamic-analysis, instrumentation/);
+refused('evidence CBOM refused: a verification of a declaration that does not exist', (d) => {
+  fs.writeFileSync(path.join(d, 'v.json'), verifDoc([{ id: 'v', declaration: 'ghost', method: 'dynamic-analysis', test: 't', tool: 'x', date: '2026-12-01', result: 'confirms' }]));
+  return ['--evidence-cbom=out/ev.json', '--verifications=v.json'];
+}, /no declarations file was given/);
+
+check('evidence CBOM: a committed evidence CBOM is not scanned as code on the next run', () => {
+  const d = evDir('ev-recommit');
+  fs.cpSync(path.join(HERE, 'fixtures', 'evidence'), path.join(d, 'src'), { recursive: true });
+  fs.copyFileSync(path.join(HERE, 'golden', 'evidence-v1', 'evidence-cbom.json'), path.join(d, 'src', 'evidence-cbom.json'));
+  const before = evRun(d, ['--path=src', '--output=c1.json']);
+  assert(before.code === 0 && /1 existing CBOM\/SARIF inventory document/.test(before.out), 'the committed evidence CBOM was not recognised as an inventory document');
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');
