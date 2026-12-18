@@ -108,6 +108,20 @@ export const PARAMETER_SETS = {
     return { id: `SLH-DSA-${k}`, psi: k, level: { 128: 1, 192: 3, 256: 5 }[m[2]], oid: `2.16.840.1.101.3.4.3.${SLH_OID[k]}` }; },
   'fn-dsa': (p) => { const m = /^(?:FN-DSA|Falcon)-(512|1024)$/i.exec(p); if (!m) return null;
     return { id: `FN-DSA-${m[1]}`, psi: m[1], level: { 512: 1, 1024: 5 }[m[1]] }; },
+  // Stateful hash-based signatures: names exactly as in NIST SP 800-208 Tables 2, 4, 6, 8 (LMS) and
+  // 10-17 (XMSS, XMSS^MT); only the sets SP 800-208 approves (RFC 8391's SHAKE128 and 512-bit sets
+  // are not). Category from NIST IR 8547 Table 3: 192-bit output (M24, _192) is 3, 256-bit is 5. No
+  // per-set OID exists: the family OID (RFC 9708 / RFC 9802) comes from the scanner's table.
+  // HSS has no parameter-set names of its own: the set declared is the LMS type of the top-level tree;
+  // SP 800-208 §4 requires the same hash function in every tree, so it fixes the category.
+  lms: (p) => lmsSet(p),
+  hss: (p) => lmsSet(p),
+  xmss: (p) => { const m = /^XMSS-(SHA2|SHAKE256)_(10|16|20)_(192|256)$/i.exec(p); if (!m) return null;
+    const k = `${m[1].toUpperCase()}_${m[2]}_${m[3]}`;
+    return { id: `XMSS-${k}`, psi: k, level: m[3] === '192' ? 3 : 5 }; },
+  xmssmt: (p) => { const m = /^XMSSMT-(SHA2|SHAKE256)_(20\/2|20\/4|40\/2|40\/4|40\/8|60\/3|60\/6|60\/12)_(192|256)$/i.exec(p); if (!m) return null;
+    const k = `${m[1].toUpperCase()}_${m[2]}_${m[3]}`;
+    return { id: `XMSSMT-${k}`, psi: k, level: m[3] === '192' ? 3 : 5 }; },
   rsa: (p) => { const m = /^RSA-(1024|2048|3072|4096|6144|8192|15360)$/i.exec(p); return m ? { id: `RSA-${m[1]}`, psi: m[1], level: 0 } : null; },
   ecdsa: (p) => { const c = curveOf(p); return c ? { id: c, curve: c, level: 0 } : null; },
   ecdh: (p) => { const c = curveOf(p); return c ? { id: c, curve: c, level: 0 } : null; },
@@ -123,6 +137,12 @@ export const PARAMETER_SETS = {
   sha3: (p) => { const m = /^(?:SHA3-(224|256|384|512)|SHAKE(128|256))$/i.exec(p); if (!m) return null;
     return m[1] ? { id: `SHA3-${m[1]}`, psi: m[1] } : { id: `SHAKE${m[2]}`, psi: m[2] }; },
 };
+function lmsSet(p) {
+  const m = /^LMS_(SHA256|SHAKE)_M(24|32)_H(5|10|15|20|25)$/i.exec(p);
+  if (!m) return null;
+  const k = `${m[1].toUpperCase()}_M${m[2]}_H${m[3]}`;
+  return { id: `LMS_${k}`, psi: k, level: m[2] === '24' ? 3 : 5 };
+}
 /** Curve names as in the std-curves catalogue (neuromancer.sk/std), which the CycloneDX schema recommends. */
 function curveOf(p) {
   const m = /^(P-256|P-384|P-521|secp256r1|secp384r1|secp521r1|prime256v1|secp256k1|brainpoolP256r1|brainpoolP384r1|brainpoolP512r1)$/i.exec(p);
@@ -142,7 +162,7 @@ function curveOf(p) {
  * reach; `fractalai:nist_level_basis` says so. The integer is still written: CycloneDX's protobuf
  * round-trip turns an absent integer into 0, which would read as "not post-quantum".
  */
-export const FAMILY_MIN_LEVEL = Object.freeze({ 'ml-kem': 1, 'ml-dsa': 2, 'slh-dsa': 1, 'fn-dsa': 1 });
+export const FAMILY_MIN_LEVEL = Object.freeze({ 'ml-kem': 1, 'ml-dsa': 2, 'slh-dsa': 1, 'fn-dsa': 1, lms: 3, hss: 3, xmss: 3, xmssmt: 3 });
 export const LEVEL_BASIS = 'Lowest NIST category of the family: the parameter set was not determined, so a higher category is not claimed.';
 /** Classical security in bits that goes with a NIST category (categories 1 and 2 are at least 128 bits, 3 and 4 at least 192, 5 at least 256). */
 export const CLASSICAL_BY_LEVEL = Object.freeze({ 1: 128, 2: 128, 3: 192, 4: 192, 5: 256 });
@@ -479,6 +499,7 @@ export function declaredComponent(x, def, assetBase) {
       { name: 'fractalai:declared_family', value: d.family },
       ...(d.parameterSet ? [{ name: 'fractalai:declared_parameter_set', value: d.parameterSet.id }] : []),
       { name: 'fractalai:family_quantum_vulnerable', value: String(def.nistQuantum === 0) },
+      ...(def.cnsa2 ? [{ name: 'fractalai:cnsa2', value: def.cnsa2 }] : []),
       ...(FAMILY_MIN_LEVEL[def.id] !== undefined && !(d.parameterSet && d.parameterSet.level !== undefined) ? [{ name: 'fractalai:nist_level_basis', value: LEVEL_BASIS }] : []),
       { name: 'fractalai:declared_vendor', value: d.vendor },
       { name: 'fractalai:declared_product', value: d.product },

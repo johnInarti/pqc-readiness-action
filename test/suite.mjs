@@ -22,6 +22,8 @@ import { spawnSync } from 'node:child_process';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCAN = path.join(HERE, '..', 'scan.mjs');  // la acción vive en la raíz del repo
 const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'pqc-suite-'));
+// evidence.mjs is loaded up front: the main-CBOM level check compares its LEVEL_BASIS text too.
+const EV = await import(new URL('../evidence.mjs', import.meta.url).href);
 
 let pass = 0;
 const failures = [];
@@ -373,8 +375,36 @@ check('post-quantum algorithms carry their NIST security level explicitly', () =
   assert(c, 'ML-DSA component missing');
   // Sin esto, una ida y vuelta por la serialización protobuf devuelve 0, que el estándar define
   // como «no cumple NINGUNA categoría»: el archivo afirmaría lo contrario de su propia tesis.
-  assert(c.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel === 3,
-    'ML-DSA has no explicit NIST level');
+  // v1.7.0: a text match does not fix the parameter set, so the level is the family minimum
+  // (ML-DSA-44, category 2), not 3. v1.6.0 and earlier wrote 3, which overstated ML-DSA-44.
+  assert(c.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel === 2,
+    `ML-DSA must carry the family minimum, 2: ${JSON.stringify(c.cryptoProperties)}`);
+});
+
+check('main CBOM: ML-KEM, ML-DSA and SLH-DSA without a parameter set claim the family minimum (1, 2, 1), and say why', () => {
+  const d = fixture('lvlmin', { 'a.ts': 'ml_kem.keygen(); ml_dsa.sign(m, k); slh_dsa.sign(m, k);\n' });
+  run([`--path=${d}`, '--output=lvlmin.json']);
+  const doc = cbom('lvlmin.json');
+  const want = { 'ml-kem': [1, 128], 'ml-dsa': [2, 128], 'slh-dsa': [1, 128] };
+  for (const [id, [lv, cl]] of Object.entries(want)) {
+    const c = doc.components.find((x) => x['bom-ref'] === `crypto/resistant/${id}`);
+    assert(c, `${id} missing`);
+    const ap = c.cryptoProperties.algorithmProperties;
+    assert(ap.nistQuantumSecurityLevel === lv && ap.classicalSecurityLevel === cl, `${id}: ${JSON.stringify(ap)}`);
+    assert((c.properties.find((x) => x.name === 'fractalai:nist_level_basis') || {}).value === EV.LEVEL_BASIS, `${id}: the basis property is missing or differs from evidence.mjs`);
+  }
+  // The helper itself, not only the table: a family above its minimum is brought down to it.
+  for (const [id, lv] of Object.entries({ 'ml-kem': 1, 'ml-dsa': 2, 'slh-dsa': 1, 'fn-dsa': 1, lms: 3, hss: 3, xmss: 3, xmssmt: 3 })) {
+    const got = EV.withFamilyMinimum({ algorithmProperties: { nistQuantumSecurityLevel: 5, classicalSecurityLevel: 256 } }, { id }).algorithmProperties;
+    assert(got.nistQuantumSecurityLevel === lv && got.classicalSecurityLevel === EV.CLASSICAL_BY_LEVEL[lv], `withFamilyMinimum(${id}): ${JSON.stringify(got)}`);
+  }
+  // The golden files were updated on purpose in v1.7.0: none may keep the old overstatement.
+  for (const g of ['v1.3.0/resistant', 'v1.3.0/profiles-demo', 'v1.4.0/profiles-demo-all']) {
+    const gd = JSON.parse(fs.readFileSync(path.join(HERE, 'golden', g, 'cbom.json'), 'utf8'));
+    for (const c of gd.components.filter((x) => /^crypto\/resistant\/(ml-kem|ml-dsa|slh-dsa)$/.test(x['bom-ref']))) {
+      assert(c.cryptoProperties.algorithmProperties.nistQuantumSecurityLevel !== 3, `${g}: ${c['bom-ref']} still claims category 3`);
+    }
+  }
 });
 
 check('locations are emitted in the standard evidence block', () => {
@@ -941,9 +971,9 @@ const goldenNorm = (s) => s
   .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
   .replace(/Generated \S+ by/g, 'Generated <time> by')
   .replace(/PQC_EOF_[0-9a-f]{32}/g, 'PQC_EOF_<rand>')
-  .replace(/1\.[3456]\.0/g, '<version>');
+  .replace(/1\.[34567]\.0/g, '<version>');
 
-check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c)', () => {
+check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c; v1.7.0 lowered the unparameterised PQC level on purpose)', () => {
   const GOLD = path.join(HERE, 'golden', 'v1.3.0');
   for (const c of ['vulnerable', 'resistant', 'profiles-demo']) {
     const work = path.join(WORK, `gold-${c}`);
@@ -1312,7 +1342,7 @@ check('the fixed v1.3.0 deadline sentences still agree with the calendar data (g
   assert(src.includes(`**after ${y.deprecated}** and disallows them **after ${y.disallowed}**`) && src.includes(`forward to **${y.cnsa2}**`), 'FIXED_SENTENCE_YEARS does not describe the sentence in scan.mjs');
 });
 
-check('without calendar and advisory, the profile outputs are those of v1.4.0 except one deliberate NIST correction', () => {
+check('without calendar and advisory, the profile outputs are those of v1.4.0 except one deliberate NIST correction (and the v1.7.0 level correction in the golden CBOM)', () => {
   const GOLD = path.join(HERE, 'golden', 'v1.4.0', 'profiles-demo-all');
   const work = path.join(WORK, 'gold14');
   fs.rmSync(work, { recursive: true, force: true });
@@ -2359,7 +2389,6 @@ srv.listen(0, '127.0.0.1', () => {
 // vendor" from "measured on the device"? These checks hold the answer to its promises: CycloneDX 1.6
 // identity evidence with honest techniques, deterministic bytes, and vendor claims that can never
 // move a count or a gate.
-const EV = await import(new URL('../evidence.mjs', import.meta.url).href);
 const { runEvidenceFixture } = await import(new URL('./golden/make-evidence.mjs', import.meta.url).href);
 const TOOL_VERSION_NOW = /const TOOL_VERSION = '([^']+)'/.exec(fs.readFileSync(SCAN, 'utf8'))[1];
 const evDir = (name) => { const d = path.join(WORK, name); fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -2577,6 +2606,49 @@ check('evidence CBOM: the unsafe-character guard catches controls, bidi override
   }
 });
 
+check('evidence CBOM: LMS, HSS, XMSS and XMSS^MT are declarable, with SP 800-208 names, RFC OIDs, IR 8547 categories and the CNSA 2.0 position', () => {
+  const d = evDir('ev-hbs');
+  fs.mkdirSync(path.join(d, 'src'));
+  fs.writeFileSync(path.join(d, 'src', 'a.js'), 'const k = crypto.generateKeyPairSync("rsa");\n');
+  const noPs = (x) => { delete x.parameter_set; return x; };
+  fs.writeFileSync(path.join(d, 'decl.json'), declDoc([
+    DECL({ id: 'boot-lms', family: 'lms', parameter_set: 'LMS_SHA256_M24_H10' }),
+    DECL({ id: 'boot-hss', family: 'hss', parameter_set: 'LMS_SHAKE_M32_H20' }),
+    DECL({ id: 'fw-xmss', family: 'xmss', parameter_set: 'XMSS-SHA2_10_256' }),
+    DECL({ id: 'fw-xmssmt', family: 'xmssmt', parameter_set: 'XMSSMT-SHAKE256_40/8_192' }),
+    DECL({ id: 'fw-xmss192', family: 'xmss', parameter_set: 'XMSS-SHAKE256_16_192' }),
+    DECL({ id: 'fw-xmssmt256', family: 'xmssmt', parameter_set: 'XMSSMT-SHA2_60/12_256' }),
+    noPs(DECL({ id: 'fw-lms-any', family: 'lms' })),
+  ]));
+  const r = evRun(d, ['--path=src', '--output=cbom.json', '--evidence-cbom=ev.json', '--declarations=decl.json']);
+  assert(r.code === 0, r.out.slice(0, 400));
+  const ev = evJson(path.join(d, 'ev.json'));
+  const get = (id) => ev.components.find((c) => c['bom-ref'] === `crypto/declared/${id}`);
+  const want = {
+    'boot-lms': ['1.2.840.113549.1.9.16.3.17', 'SHA256_M24_H10', 3, 192, /only approved LMS and XMSS/],
+    'boot-hss': ['1.2.840.113549.1.9.16.3.17', 'SHAKE_M32_H20', 5, 256, /^NOT accepted by CNSA 2\.0/],
+    'fw-xmss': ['1.3.6.1.5.5.7.6.34', 'SHA2_10_256', 5, 256, /only approved LMS and XMSS/],
+    'fw-xmssmt': ['1.3.6.1.5.5.7.6.35', 'SHAKE256_40/8_192', 3, 192, /^NOT accepted by CNSA 2\.0/],
+    'fw-lms-any': ['1.2.840.113549.1.9.16.3.17', undefined, 3, 192, /only approved LMS and XMSS/],
+    'fw-xmss192': ['1.3.6.1.5.5.7.6.34', 'SHAKE256_16_192', 3, 192, /only approved LMS and XMSS/],
+    'fw-xmssmt256': ['1.3.6.1.5.5.7.6.35', 'SHA2_60/12_256', 5, 256, /^NOT accepted by CNSA 2\.0/],
+  };
+  for (const [id, [oid, psi, lv, cl, cnsa]] of Object.entries(want)) {
+    const c = get(id); assert(c, `${id} missing`);
+    const ap = c.cryptoProperties.algorithmProperties;
+    assert(c.cryptoProperties.oid === oid && ap.parameterSetIdentifier === psi && ap.nistQuantumSecurityLevel === lv && ap.classicalSecurityLevel === cl && ap.primitive === 'signature',
+      `${id}: ${JSON.stringify(c.cryptoProperties)}`);
+    assert(cnsa.test(evProp(c, 'fractalai:cnsa2') || ''), `${id}: CNSA 2.0 property ${evProp(c, 'fractalai:cnsa2')}`);
+    assert(evProp(c, 'fractalai:family_quantum_vulnerable') === 'false' && evProp(c, 'fractalai:counts_toward_findings') === 'false', `${id}: flags`);
+    assert((evProp(c, 'fractalai:nist_level_basis') !== undefined) === (psi === undefined), `${id}: level basis only when the set is not declared`);
+    assert(c.evidence.identity[0].methods.every((m) => m.technique === 'attestation'), `${id}: a declaration may only carry attestation`);
+  }
+  // Declarable only: no text rule, so nothing of these families is ever "detected".
+  assert(!ev.components.some((c) => /^crypto\/(resistant|vulnerable|under-review)\/(lms|hss|xmss|xmssmt)$/.test(c['bom-ref'])), 'a hash-based family appeared as detected');
+});
+refused('evidence CBOM refused: an XMSS set that SP 800-208 does not approve (RFC 8391 SHAKE128)', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ family: 'xmss', parameter_set: 'XMSS-SHAKE_10_256' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /not a parameter set of xmss/);
+refused('evidence CBOM refused: an LMS name declared as XMSS points to the right family', (d) => { fs.writeFileSync(path.join(d, 'f.json'), declDoc([DECL({ family: 'xmss', parameter_set: 'LMS_SHA256_M32_H10' })])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /not a parameter set of xmss \(it is one of lms\)/);
+refused('evidence CBOM refused: FrodoKEM and Classic McEliece are not declarable (no NIST category or standard OID to cite)', (d) => { const x = DECL({ family: 'frodokem' }); delete x.parameter_set; fs.writeFileSync(path.join(d, 'f.json'), declDoc([x])); return ['--evidence-cbom=out/ev.json', '--declarations=f.json']; }, /unknown family "frodokem"/);
 refused('evidence CBOM refused: declarations without evidence-cbom', (d) => { fs.writeFileSync(path.join(d, 'decl.json'), declDoc([DECL()])); return ['--declarations=decl.json']; }, /only apply with evidence-cbom/);
 refused('evidence CBOM refused: evidence-timestamp that is not true or false', () => ['--evidence-cbom=out/ev.json', '--evidence-timestamp=yes'], /true or false/);
 refused('evidence CBOM refused: evidence-cbom equal to another output', () => ['--evidence-cbom=out/x.sarif'], /must differ/);

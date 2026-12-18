@@ -87,7 +87,10 @@ const D = (id, family, parameter_set, extra = {}) => ({ id, family, ...(paramete
 const decls = [D('a', 'ml-kem', 'ML-KEM-512'), D('b', 'ml-dsa', 'ML-DSA-87'), D('c', 'slh-dsa', 'SLH-DSA-SHAKE-192f'), D('d', 'fn-dsa', 'Falcon-1024'),
   D('e', 'rsa', 'RSA-3072'), D('f', 'ecdsa', 'secp384r1'), D('g', 'ecdh', 'brainpoolP256r1'), D('h', 'x25519', 'X448'), D('i', 'eddsa', 'Ed25519'),
   D('j', 'dh', 'ffdhe3072'), D('k', 'dsa', 'DSA-2048'), D('l', 'aes', 'AES-128-KW'), D('m', 'aes', 'AES-256-GCM'), D('n', 'sha2', 'SHA-512/256'),
-  D('o', 'sha3', 'SHAKE256'), D('p', 'ml-kem', null, { source_document: 'Datasheet rev. 3', source_url: undefined })];
+  D('o', 'sha3', 'SHAKE256'), D('p', 'ml-kem', null, { source_document: 'Datasheet rev. 3', source_url: undefined }),
+  // v1.7.0: stateful hash-based signatures (declarable only), with and without a parameter set.
+  D('q', 'lms', 'LMS_SHA256_M24_H10'), D('r', 'hss', 'LMS_SHAKE_M32_H20'), D('s', 'xmss', 'XMSS-SHA2_10_256'),
+  D('t', 'xmssmt', 'XMSSMT-SHAKE256_40/8_192'), D('u', 'xmss', null)];
 fs.writeFileSync(path.join(WORK, 'decl.json'), JSON.stringify({ kind: 'pqc-readiness-scan declarations', version: 1, declarations: decls }));
 fs.writeFileSync(path.join(WORK, 'verif.json'), JSON.stringify({ kind: 'pqc-readiness-scan verifications', version: 1, verifications: [
   { id: 'v1', declaration: 'b', method: 'dynamic-analysis', test: 'signature check', tool: 'lab', date: '2026-12-01', result: 'confirms', observed: 'ML-DSA-87' },

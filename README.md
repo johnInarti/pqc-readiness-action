@@ -403,6 +403,29 @@ and counted in the `evidence-conflicts` output; it never fails the step.
 OID. A parameter set of another family is refused (`X25519MLKEM768` under `ml-kem`, `X25519` under
 `dh`), and so are pre-standard names (`Kyber768`). When only the family is known, the level written is
 the **lowest** of the family (ML-KEM 1, ML-DSA 2, SLH-DSA 1), and `fractalai:nist_level_basis` says so.
+Since v1.7.0 the main CBOM does the same for detections, which never carry a parameter set (v1.6.0 and
+earlier wrote 3 there).
+
+**Stateful hash-based signatures (declarable only).** Firmware and boot chains often sign with LMS or
+XMSS, which a repository scan does not see. Families `lms`, `hss`, `xmss` and `xmssmt` can be declared
+(they are never detected) with the parameter-set names of NIST SP 800-208 (`LMS_SHA256_M24_H10`,
+`LMS_SHAKE_M32_H20`, `XMSS-SHA2_10_256`, `XMSSMT-SHAKE256_40/8_192`...); for `hss` the name is the LMS
+type of the top-level tree, since SP 800-208 requires the same hash function in every tree. Sets that
+SP 800-208 does not approve (RFC 8391's SHAKE128 and 512-bit sets) are refused.
+
+| Family | OID (one per algorithm; the parameter set travels in the key) | NIST category (IR 8547 Table 3) | CNSA 2.0 (FAQ, p. 11) |
+|---|---|---|---|
+| `lms` | `1.2.840.113549.1.9.16.3.17` id-alg-hss-lms-hashsig (RFC 9708 §3) | 3 with SHA-256/192 or SHAKE256/192 (`_M24_`), 5 with the 256-bit output (`_M32_`) | approved |
+| `hss` | same OID (RFC 9708 §3) | as LMS | **not accepted**: "The multi-tree algorithms HSS and XMSSMT are not allowed." |
+| `xmss` | `1.3.6.1.5.5.7.6.34` id-alg-xmss-hashsig (RFC 9802 §4.2) | 3 with `_192`, 5 with `_256` | approved |
+| `xmssmt` | `1.3.6.1.5.5.7.6.35` id-alg-xmssmt-hashsig (RFC 9802 §4.3) | 3 with `_192`, 5 with `_256` | **not accepted** |
+
+Each declared component carries the CNSA 2.0 position in `fractalai:cnsa2`. That is the position on
+the algorithm only: the scan does not check the parameter set against CNSA 2.0, nor the state
+management these schemes require. FrodoKEM and Classic McEliece are **not** declarable: NIST has not
+standardised them or assigned them a category (IR 8547 §4.1.2: ML-KEM is the only approved
+post-quantum key-establishment scheme based on public-key cryptography), the levels in their
+submissions are the designers' targets, and no published standard gives them an OID.
 
 ```json
 {
@@ -595,11 +618,11 @@ jobs:
 | `comment-on-pr` | `false` | Keep one comment updated on the pull request. Needs `pull-requests: write`. |
 | `fail-on-findings` | `false` | Fail if anything vulnerable is found at all. Honest but unusable on day one; prefer `fail-on-increase`. |
 | `seal` | `false` | Preview, not yet usable. See below. |
-| `profile` | — | National profiles to evaluate against, comma-separated or `all`: `nist-ir-8547`, `cnsa2`, `bsi`, `anssi`, `asd-ism`, `ncsc`, `cccs`, `nca-ncs2-moderate`, `nca-ncs2-advanced`. Empty leaves every output exactly as in v1.3.0. See [National profiles](#national-profiles-one-scan-every-national-guide). |
+| `profile` | — | National profiles to evaluate against, comma-separated or `all`: `nist-ir-8547`, `cnsa2`, `bsi`, `anssi`, `asd-ism`, `ncsc`, `cccs`, `nca-ncs2-moderate`, `nca-ncs2-advanced`. Empty leaves every output exactly as in v1.3.0, apart from the v1.7.0 level correction (see CHANGELOG). See [National profiles](#national-profiles-one-scan-every-national-guide). |
 | `calendar` | `false` | Add the dated deprecation calendar (NIST IR 8547, EO 14412, CNSA 2.0), years counted from the scan date. See [Deprecation calendar](#deprecation-calendar-dates-as-data-years-counted-from-the-scan). |
 | `calendar-as-of` | — | With `calendar`: count from this date (YYYY-MM-DD) instead of the scan date. |
 | `advisory` | — | Map the scan onto an advisory item by item: `nsa-immediate-actions`. |
-| `evidence-cbom` | — | Write a second, deterministic CycloneDX 1.6 CBOM with the provenance of every component (detected / vendor-declared / device-verified). Empty leaves every output exactly as in v1.6.0. See [Evidence CBOM](#evidence-cbom-found-in-the-code-claimed-by-the-vendor-measured-on-the-device). |
+| `evidence-cbom` | — | Write a second, deterministic CycloneDX 1.6 CBOM with the provenance of every component (detected / vendor-declared / device-verified). Empty writes no evidence file and changes no other output. See [Evidence CBOM](#evidence-cbom-found-in-the-code-claimed-by-the-vendor-measured-on-the-device). |
 | `declarations` | — | With `evidence-cbom`: JSON file of vendor declarations, emitted as `attestation`, marked unverified. |
 | `verifications` | — | With `evidence-cbom`: JSON file recording device tests (`dynamic-analysis` / `instrumentation`) against declarations or detections. |
 | `evidence-timestamp` | `false` | With `evidence-cbom`: add `metadata.timestamp` and a random `serialNumber` (the file is then no longer deterministic). |

@@ -99,7 +99,7 @@ inputs:
       from the official guide, with URL and section. Adds a per-profile table (matches / does not
       match / requires decision) and a "Conflicts between profiles" section to the report, the
       pull-request comment, the job summary, the CBOM and SARIF. Never a compliance certification.
-      Empty (the default) leaves every output exactly as in v1.3.0.
+      Empty (the default) leaves every output exactly as in v1.3.0, apart from the v1.7.0 level correction (see CHANGELOG).
     required: false
     default: ''
 
@@ -111,7 +111,7 @@ inputs:
       section and link, and the years remaining counted from the date of the scan. The dates are
       data (calendar/deprecation-calendar.json), so a revised timeline is an edit of that file.
       Adds a section to the report and the job summary, a CBOM property and the
-      calendar-earliest-days output. `false` (the default) leaves every output exactly as in v1.4.0.
+      calendar-earliest-days output. `false` (the default) leaves every output exactly as in v1.4.0, apart from the v1.7.0 level correction (see CHANGELOG).
     required: false
     default: 'false'
 
@@ -126,7 +126,7 @@ inputs:
       (NSA PP-26-4956, Immediate Actions to Push Toward Post-Quantum, December 2026). Every item of
       the advisory is quoted; for each one the report lists the findings of this scan that bear on
       it, or states that a static scan cannot observe it. Evidence is not completion of an item.
-      Empty (the default) leaves every output exactly as in v1.4.0.
+      Empty (the default) leaves every output exactly as in v1.4.0, apart from the v1.7.0 level correction (see CHANGELOG).
     required: false
     default: ''
 
@@ -140,7 +140,7 @@ inputs:
       Deterministic: same repository and same input files, same bytes; no timestamp and no
       serialNumber unless `evidence-timestamp: true`. Declarations never change findings, the
       badge, the baseline, SARIF or any gate. Must stay inside the workspace. Empty (the default)
-      leaves every output exactly as in v1.6.0.
+      writes no evidence file and changes no other output.
     required: false
     default: ''
 

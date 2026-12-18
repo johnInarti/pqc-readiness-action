@@ -124,7 +124,7 @@ if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.6.0';
+const TOOL_VERSION = '1.7.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -336,12 +336,16 @@ const VULNERABLE = [
  * assert, after one hop through the standard tooling, that ML-KEM and ML-DSA are not post-quantum.
  */
 const RESISTANT = [
+  // Since v1.7.0 a match without a parameter set claims the LOWEST category of its family
+  // (ML-DSA-44 is 2, ML-KEM-512 and SLH-DSA-*-128 are 1), never 3: a text match does not tell
+  // ML-DSA-44 from ML-DSA-87, and 3 overstated the weaker sets. `levelBasis` adds the property
+  // that says so. v1.6.0 and earlier wrote 3 / 192 here.
   { id: 'ml-dsa', name: 'ML-DSA (FIPS 204)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
-    nistQuantum: 3, classical: 192, re: /(?<![A-Za-z])(?:ML[-_]?DSA|Dilithium[2-5]?|fips[-_ ]?204)(?![A-Za-z])/i },
+    nistQuantum: 2, classical: 128, levelBasis: true, re: /(?<![A-Za-z])(?:ML[-_]?DSA|Dilithium[2-5]?|fips[-_ ]?204)(?![A-Za-z])/i },
   { id: 'ml-kem', name: 'ML-KEM (FIPS 203)', primitive: 'kem', fns: ['encapsulate', 'decapsulate', 'keygen'],
-    nistQuantum: 3, classical: 192, re: /(?<![A-Za-z])(?:ML[-_]?KEM|Kyber(?:512|768|1024)?|fips[-_ ]?203)(?![A-Za-z])/i },
+    nistQuantum: 1, classical: 128, levelBasis: true, re: /(?<![A-Za-z])(?:ML[-_]?KEM|Kyber(?:512|768|1024)?|fips[-_ ]?203)(?![A-Za-z])/i },
   { id: 'slh-dsa', name: 'SLH-DSA (FIPS 205)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
-    nistQuantum: 3, classical: 192, re: /(?<![A-Za-z])(?:SLH[-_]?DSA|SPHINCS\+?|sphincsplus|fips[-_ ]?205)(?![A-Za-z])/i },
+    nistQuantum: 1, classical: 128, levelBasis: true, re: /(?<![A-Za-z])(?:SLH[-_]?DSA|SPHINCS\+?|sphincsplus|fips[-_ ]?205)(?![A-Za-z])/i },
   { id: 'aes', name: 'AES', primitive: 'block-cipher', fns: ['encrypt', 'decrypt'],
     classical: 256, re: /(?<![A-Za-z])(?:AES[-_]?256)(?![A-Za-z])/i },
   // SHA-2 y SHA-3 son familias distintas (Merkle-Damgård contra esponja Keccak, FIPS 180-4 contra
@@ -384,8 +388,37 @@ const UNDER_REVIEW = [
   // nistQuantum y classical se emiten por la misma razon que en RESISTANT (un entero ausente se lee
   // como 0 tras un viaje por protobuf). Se declara el MINIMO de la familia: Falcon-512, nivel I.
   { id: 'fn-dsa', name: 'FN-DSA / Falcon (FIPS 206 draft)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
-    nistQuantum: 1, classical: 128, status: 'en-revision', advisory: ADVISORY_FN_DSA,
+    nistQuantum: 1, classical: 128, levelBasis: true, status: 'en-revision', advisory: ADVISORY_FN_DSA,
     re: /(?<![A-Za-z])(?:Falcon[-_ ]?(?:padded[-_]?)?(?:512|1024)(?![0-9])|FN[-_]?DSA(?![A-Za-z])|fips[-_ ]?206(?![0-9])|pqcrypto[-_.]falcon|pqc\.crypto\.falcon)/i },
+];
+
+/**
+ * Stateful hash-based signatures (NIST SP 800-208). DECLARABLE ONLY: the scanner has no text rule for
+ * them, so they never appear as detected components; a vendor can declare them in the evidence CBOM.
+ * Sources (copies and hashes in the v1.7.0 report):
+ *   - OIDs: id-alg-hss-lms-hashsig 1.2.840.113549.1.9.16.3.17 (RFC 9708 §3, which obsoletes RFC 8708;
+ *     also used for a single LMS tree, HSS with L=1); id-alg-xmss-hashsig 1.3.6.1.5.5.7.6.34 and
+ *     id-alg-xmssmt-hashsig 1.3.6.1.5.5.7.6.35 (RFC 9802 §4.2, §4.3). One OID per algorithm, not per
+ *     parameter set: the parameter set travels inside the key and signature.
+ *   - Security categories: NIST IR 8547 Table 3 puts LMS/HSS and XMSS/XMSS^MT with SHA-256/192 or
+ *     SHAKE256/192 in category 3 (192 bits) and with SHA-256 or SHAKE256 in category 5 (256 bits).
+ *     SP 800-208 itself does not state categories. The family minimum is therefore 3.
+ *   - CNSA 2.0 FAQ, p. 11: "From NIST SP 800-208, NSA has only approved LMS and XMSS for use in NSS.
+ *     The multi-tree algorithms HSS and XMSSMT are not allowed."
+ * FrodoKEM and Classic McEliece are NOT declarable: no NIST standard or category assignment, and no
+ * OID from a published standard (see CHANGELOG v1.7.0).
+ */
+const CNSA2_SINGLE = 'CNSA 2.0 FAQ, p. 11: "From NIST SP 800-208, NSA has only approved LMS and XMSS for use in NSS." Approval of the algorithm only; this scan does not check the parameter set against CNSA 2.0 or the state management.';
+const CNSA2_MULTI = 'NOT accepted by CNSA 2.0. CNSA 2.0 FAQ, p. 11: "The multi-tree algorithms HSS and XMSSMT are not allowed." CNSA 2.0 approves only single-tree LMS and XMSS.';
+const DECLARABLE_ONLY = [
+  { id: 'lms', name: 'LMS (NIST SP 800-208, RFC 8554)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 3, classical: 192, levelBasis: true, oid: '1.2.840.113549.1.9.16.3.17', cnsa2: CNSA2_SINGLE },
+  { id: 'hss', name: 'HSS, multi-tree LMS (NIST SP 800-208, RFC 8554)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 3, classical: 192, levelBasis: true, oid: '1.2.840.113549.1.9.16.3.17', cnsa2: CNSA2_MULTI },
+  { id: 'xmss', name: 'XMSS (NIST SP 800-208, RFC 8391)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 3, classical: 192, levelBasis: true, oid: '1.3.6.1.5.5.7.6.34', cnsa2: CNSA2_SINGLE },
+  { id: 'xmssmt', name: 'XMSS^MT, multi-tree XMSS (NIST SP 800-208, RFC 8391)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 3, classical: 192, levelBasis: true, oid: '1.3.6.1.5.5.7.6.35', cnsa2: CNSA2_MULTI },
 ];
 
 /**
@@ -393,7 +426,7 @@ const UNDER_REVIEW = [
  * stops the run with exit 2 and nothing written. Only algorithm families can be declared: key
  * material and dependencies are not algorithms.
  */
-const ALGO_FAMILIES = new Map([...VULNERABLE.filter((v) => v.id !== 'keymaterial' && v.id !== 'dependency'), ...RESISTANT, ...UNDER_REVIEW].map((d) => [d.id, d]));
+const ALGO_FAMILIES = new Map([...VULNERABLE.filter((v) => v.id !== 'keymaterial' && v.id !== 'dependency'), ...RESISTANT, ...UNDER_REVIEW, ...DECLARABLE_ONLY].map((d) => [d.id, d]));
 if (EVIDENCE) {
   try {
     if (DECLARATIONS_RAW.trim()) {
@@ -940,6 +973,10 @@ if (ADVISORIES) {
 // over source text has no evidence about where the algorithm executes: the match could be a
 // comment, a config string, a PKCS#11 call into a hardware module. Asserting 'software-plain-ram'
 // would contradict this tool's own stated limits two screens above.
+/** Same text as evidence.mjs LEVEL_BASIS (a suite check keeps them equal): the main CBOM does not load
+ *  evidence.mjs unless the evidence CBOM is asked for. */
+const LEVEL_BASIS = 'Lowest NIST category of the family: the parameter set was not determined, so a higher category is not claimed.';
+const levelBasisProp = (def) => (def.levelBasis ? [{ name: 'fractalai:nist_level_basis', value: LEVEL_BASIS }] : []);
 const assetBase = (def) => ({
   assetType: 'algorithm',
   algorithmProperties: {
@@ -1062,6 +1099,7 @@ const cbom = {
         { name: 'fractalai:quantum_vulnerable', value: 'false' },
         { name: 'fractalai:status', value: 'resistant' },
         { name: 'fractalai:occurrences', value: String(e.count) },
+        ...levelBasisProp(e.def),
       ],
     })),
     // Tercer estado. `quantum_vulnerable` sigue en 'false' porque NO se afirma que sea vulnerable;
@@ -1087,6 +1125,7 @@ const cbom = {
           value: `${e.comment} in comments, ${e.doc} in documentation, ${e.test} in test material, ${e.negated} in lines that forbid or remove the algorithm.` }] : []),
         ...(e.truncated ? [{ name: 'fractalai:locations_truncated',
           value: `Only the first ${MAX_LOCATIONS} locations are listed; the occurrence count above is the real total.` }] : []),
+        ...levelBasisProp(e.def),
       ],
     })),
     // Certificados con clave ECDSA P-256 (CA: aviso de la politica de Chrome; hoja: informativo).

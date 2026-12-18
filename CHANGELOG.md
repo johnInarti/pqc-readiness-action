@@ -5,7 +5,46 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
-## Unreleased
+## v1.7.0 (2026-12-18)
+
+### Correction: the main CBOM overstated the level of ML-KEM, ML-DSA and SLH-DSA / Corrección: el CBOM principal exageraba el nivel de ML-KEM, ML-DSA y SLH-DSA
+
+**English.** Up to v1.6.0, `cbom.json` wrote `nistQuantumSecurityLevel: 3` and
+`classicalSecurityLevel: 192` for every detected ML-KEM, ML-DSA and SLH-DSA. That was wrong: a text
+match does not tell the parameter set, and the families span categories 1 to 5. ML-KEM-512 and
+SLH-DSA-*-128 are category 1 and ML-DSA-44 is category 2 (FIPS 203/204/205; NIST IR 8547 Table 3), so
+"3" claimed more than the code may deliver. From v1.7.0 a detection without a parameter set carries the
+**lowest** category of its family (ML-KEM 1, ML-DSA 2, SLH-DSA 1, with 128 classical bits) and
+`fractalai:nist_level_basis` says why, as the evidence CBOM already did. FN-DSA keeps 1 and gains the
+same property. This changes `cbom.json` only (no finding, count, badge, baseline, SARIF, report or gate
+changes); the golden files `test/golden/v1.3.0/{resistant,profiles-demo}/cbom.json` and
+`test/golden/v1.4.0/profiles-demo-all/cbom.json` were updated on purpose for exactly this, and a check
+keeps them from returning to 3. If a consumer reads these levels, it will see lower numbers: that is
+the correction, not a regression.
+
+**Español.** Hasta la v1.6.0, `cbom.json` escribía `nistQuantumSecurityLevel: 3` y
+`classicalSecurityLevel: 192` para todo ML-KEM, ML-DSA y SLH-DSA detectado. Estaba mal: una
+coincidencia de texto no dice el conjunto de parámetros, y las familias van de la categoría 1 a la 5.
+ML-KEM-512 y SLH-DSA-*-128 son categoría 1 y ML-DSA-44 es categoría 2 (FIPS 203/204/205; NIST IR 8547,
+tabla 3), así que «3» afirmaba más de lo que el código puede dar. Desde la v1.7.0, una detección sin
+conjunto de parámetros lleva la categoría **mínima** de su familia (ML-KEM 1, ML-DSA 2, SLH-DSA 1, con
+128 bits clásicos) y `fractalai:nist_level_basis` explica por qué, como ya hacía el CBOM de evidencias.
+FN-DSA sigue en 1 y gana la misma propiedad. Solo cambia `cbom.json` (ni hallazgos, ni recuentos, ni
+insignia, línea base, SARIF, informe o puertas); los archivos dorados
+`test/golden/v1.3.0/{resistant,profiles-demo}/cbom.json` y `test/golden/v1.4.0/profiles-demo-all/cbom.json`
+se actualizaron a propósito solo por esto, y una comprobación impide que vuelvan a 3. Quien lea estos
+niveles verá números más bajos: es la corrección, no una regresión.
+
+### Declarable stateful hash-based signatures: LMS, HSS, XMSS, XMSS^MT
+
+Families `lms`, `hss`, `xmss` and `xmssmt` can be declared in the evidence CBOM (never detected), with
+the parameter-set names of NIST SP 800-208 (only the sets it approves). OIDs from RFC 9708 §3
+(id-alg-hss-lms-hashsig `1.2.840.113549.1.9.16.3.17`, also for a single LMS tree) and RFC 9802 §4.2/4.3
+(id-alg-xmss-hashsig `1.3.6.1.5.5.7.6.34`, id-alg-xmssmt-hashsig `1.3.6.1.5.5.7.6.35`); there is no
+per-parameter-set OID. Categories from NIST IR 8547 Table 3 (192-bit output: 3; 256-bit: 5; SP 800-208
+itself states none), family minimum 3. `fractalai:cnsa2` records the CNSA 2.0 FAQ (p. 11): LMS and XMSS
+approved, HSS and XMSS^MT **not accepted**. FrodoKEM and Classic McEliece were left out on purpose: no
+NIST standard or category, only the designers' target levels, and no OID from a published standard.
 
 ### Evidence CBOM: found in the code, claimed by the vendor, measured on the device (opt-in)
 
@@ -34,7 +73,7 @@ it is known, in the standard `evidence.identity` (`componentIdentityEvidence`) f
   AES), the NIST category (FIPS 203/204/205 tables) and the NIST OID for ML-KEM, ML-DSA and SLH-DSA. A
   parameter set of another family, or a pre-standard name, is refused. In the evidence CBOM a
   post-quantum family whose parameter set is not known gets the lowest category of the family (ML-KEM 1,
-  ML-DSA 2, SLH-DSA 1) with `fractalai:nist_level_basis`; the main CBOM is unchanged (it still writes 3).
+  ML-DSA 2, SLH-DSA 1) with `fractalai:nist_level_basis`; from v1.7.0 the main CBOM does the same (see the correction above).
 - **Fail-closed input**: strict keys, 1 MiB and 500 entries, strict UTF-8, no control, bidirectional or
   invisible characters, `kind` checked before parsing, paths confined to the working directory or the
   workspace and never through a symbolic link, JSON errors reported without echoing the file. Exit 2
@@ -47,8 +86,9 @@ it is known, in the standard `evidence.identity` (`componentIdentityEvidence`) f
 - The CBOM minimum elements announced for CISA and NIST under US Executive Order 14412 were not
   published when this was written; the evidence CBOM uses only standard CycloneDX 1.6 fields so it can
   be mapped once they are.
-- Without `evidence-cbom` nothing changes: no module is imported and the frozen v1.3.0 and v1.4.0
-  outputs still match. The companion inputs are refused without it.
+- Without `evidence-cbom` no evidence file is written and evidence.mjs is not imported. The
+  companion inputs are refused without it. (The level correction above is separate and applies to
+  every run.)
 
 ### National profile for Saudi Arabia: NCA NCS-2:2026, MODERATE and ADVANCED
 

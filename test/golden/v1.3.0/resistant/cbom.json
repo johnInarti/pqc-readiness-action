@@ -56,8 +56,8 @@
             "verify",
             "keygen"
           ],
-          "nistQuantumSecurityLevel": 3,
-          "classicalSecurityLevel": 192
+          "nistQuantumSecurityLevel": 2,
+          "classicalSecurityLevel": 128
         }
       },
       "properties": [
@@ -72,6 +72,10 @@
         {
           "name": "fractalai:occurrences",
           "value": "5"
+        },
+        {
+          "name": "fractalai:nist_level_basis",
+          "value": "Lowest NIST category of the family: the parameter set was not determined, so a higher category is not claimed."
         }
       ]
     },
@@ -90,8 +94,8 @@
             "decapsulate",
             "keygen"
           ],
-          "nistQuantumSecurityLevel": 3,
-          "classicalSecurityLevel": 192
+          "nistQuantumSecurityLevel": 1,
+          "classicalSecurityLevel": 128
         }
       },
       "properties": [
@@ -106,6 +110,10 @@
         {
           "name": "fractalai:occurrences",
           "value": "4"
+        },
+        {
+          "name": "fractalai:nist_level_basis",
+          "value": "Lowest NIST category of the family: the parameter set was not determined, so a higher category is not claimed."
         }
       ]
     },
