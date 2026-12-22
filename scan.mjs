@@ -431,10 +431,15 @@ const UNDER_REVIEW = [
   // PRISM, MIKE y SCALLOP no se emite nivel porque no hay uno declarado que podamos citar.
   { id: 'sqisign', name: 'SQIsign (NIST additional signatures, round 3)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
     nistQuantum: 1, classical: 128, status: 'en-revision', advisory: ADVISORY_SQISIGN,
-    re: /(?<![A-Za-z])(?:lib)?SQI[-_]?sign/i },
+    // R2: sin límite a la derecha casaba «SQI_signal» / «sqiSignal» (SQI = Signal Quality Index en
+    // telecom, GNSS y EEG) y «SQIsignificance». Se excluyen solo esas continuaciones del inglés.
+    re: /(?<![A-Za-z])(?:lib)?SQI[-_]?sign(?!al|ific)/i },
   { id: 'prism', name: 'PRISM (isogeny-based identification and signature)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
     status: 'en-revision', advisory: ADVISORY_PRISM,
-    re: /(?<![A-Za-z])PRISM(?:[-_]?(?:id|sig|sign|keygen|verify)(?![A-Za-z])|[-_ ]?(?:signatures?|isogen[a-z]*)(?![A-Za-z]))/i,
+    // R2: `id` ya no basta sin contexto: `prism_id` / `prismId` es una columna o clave corriente
+    // (cualquier app con una entidad «prism»). Con una palabra de isogenias en la línea sigue casando
+    // por reCtx, así que `prism_id::keygen(&isogeny_params)` se detecta igual.
+    re: /(?<![A-Za-z])PRISM(?:[-_]?(?:sig|sign|keygen|verify)(?![A-Za-z])|[-_ ]?(?:signatures?|isogen[a-z]*)(?![A-Za-z]))/i,
     ctx: /isogen|supersingular|sqi[-_]?sign/i, reCtx: /(?<![A-Za-z])PRISM(?![A-Za-z])/i },
   // Sin bandera i a proposito: «Mike» con mayuscula inicial es un nombre de persona y no debe casar
   // ni siquiera junto a la palabra «isogeny» (un contacto que trabaja en isogenias no es un uso).
@@ -445,7 +450,9 @@ const UNDER_REVIEW = [
   { id: 'scallop', name: 'SCALLOP (isogeny group action) and variants', primitive: 'key-agree', fns: ['keygen', 'keyderive'],
     status: 'en-revision', advisory: ADVISORY_SCALLOP,
     re: /(?<![A-Za-z])(?:SCALLOP[-_ ]?HD(?![A-Za-z])|PEARL[-_ ]?SCALLOP(?![A-Za-z]))/i,
-    ctx: /isogen|supersingular|csidh|group[-_ ]?action/i, reCtx: /(?<![A-Za-z])SCALLOP/i },
+    // R2: el token suelto no casa con las flexiones del inglés (scallops, scalloped, scalloping,
+    // scallopy); `scallopGroupAction` y `scallop_params` siguen casando con contexto.
+    ctx: /isogen|supersingular|csidh|group[-_ ]?action/i, reCtx: /(?<![A-Za-z])SCALLOP(?!(?:s|ed|ing|y)(?![a-z]))/i },
 ];
 
 /**

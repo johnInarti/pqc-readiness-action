@@ -1040,6 +1040,20 @@ check('E13 red team: libsqisign is detected; context still gates bare tokens and
   assert(c('scallop') && Number(prop(c('scallop'), 'fractalai:occurrences')) === 1, `SCALLOP double counted or missed: ${c('scallop') && prop(c('scallop'), 'fractalai:occurrences')}`);
 });
 
+check('E13 R2: SQI-signal, prism_id / prismId and inflected "scallops" next to a context word are not flagged; true positives still are', () => {
+  const neg = { 'r1.c': 'int sqi_signal = modem_sqi();', 'r2.ts': 'const s = sqiSignal(); const t = "SQIsignificance";',
+    'r3.ts': 'const prismId = req.params.prismId;', 'r4.ts': 'await db.prism.update({ where: { prism_id: id } });',
+    'r5.ts': 'dispatch(groupAction({ name: "scallops" }));', 'r6.css': '.x { border: scalloped; } /* csidh */ .y{}' };
+  const d = fixture('iso-r2neg', neg);
+  run([`--path=${d}`, '--output=iso-r2neg.json']);
+  const ids = reviewIds(cbom('iso-r2neg.json')).filter((x) => ISOGENY_IDS.includes(x));
+  assert(ids.length === 0, `R2 false positive(s): ${ids}`);
+  const pos = fixture('iso-r2pos', { 'a.rs': 'let kp = prism_id::keygen(&isogeny_params);\n', 'b.ts': 'const ga = scallopGroupAction(curve);\n', 'c.c': 'void *h = dlopen("libsqisign.so", RTLD_NOW);\n' });
+  run([`--path=${pos}`, '--output=iso-r2pos.json']);
+  const got = reviewIds(cbom('iso-r2pos.json')).filter((x) => ISOGENY_IDS.includes(x)).sort();
+  assert(JSON.stringify(got) === JSON.stringify(['prism', 'scallop', 'sqisign']), `R2 lost a true positive: ${got}`);
+});
+
 // ───────────────────────── National profiles (v1.4.0) ─────────────────────────
 // Every rule of a profile must carry a verbatim quote, a section and an https source. The suite
 // proves the shipped profiles meet that, that a profile without a quote is REFUSED (not skipped),
