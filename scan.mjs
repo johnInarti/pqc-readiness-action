@@ -124,7 +124,7 @@ if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.7.0';
+const TOOL_VERSION = '1.8.0';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;
@@ -431,18 +431,21 @@ const UNDER_REVIEW = [
   // PRISM, MIKE y SCALLOP no se emite nivel porque no hay uno declarado que podamos citar.
   { id: 'sqisign', name: 'SQIsign (NIST additional signatures, round 3)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
     nistQuantum: 1, classical: 128, status: 'en-revision', advisory: ADVISORY_SQISIGN,
-    re: /(?<![A-Za-z])SQI[-_]?sign/i },
+    re: /(?<![A-Za-z])(?:lib)?SQI[-_]?sign/i },
   { id: 'prism', name: 'PRISM (isogeny-based identification and signature)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
     status: 'en-revision', advisory: ADVISORY_PRISM,
-    re: /(?<![A-Za-z])PRISM(?:[-_]?(?:id|sig|sign|keygen|verify)(?![A-Za-z])|[-_ ]?(?:signatures?|isogen[a-z]*)(?![A-Za-z])|(?![A-Za-z])(?=[^\n]*(?:isogen|supersingular|sqi[-_]?sign))|(?![A-Za-z])(?<=(?:isogen|supersingular|sqi[-_]?sign)[^\n]*PRISM))/i },
+    re: /(?<![A-Za-z])PRISM(?:[-_]?(?:id|sig|sign|keygen|verify)(?![A-Za-z])|[-_ ]?(?:signatures?|isogen[a-z]*)(?![A-Za-z]))/i,
+    ctx: /isogen|supersingular|sqi[-_]?sign/i, reCtx: /(?<![A-Za-z])PRISM(?![A-Za-z])/i },
   // Sin bandera i a proposito: «Mike» con mayuscula inicial es un nombre de persona y no debe casar
   // ni siquiera junto a la palabra «isogeny» (un contacto que trabaja en isogenias no es un uso).
   { id: 'mike', name: 'MIKE (isogeny-based key encapsulation)', primitive: 'kem', fns: ['encapsulate', 'decapsulate', 'keygen'],
     status: 'en-revision', advisory: ADVISORY_MIKE,
-    re: /(?<![A-Za-z])(?:(?:[Rr]igorous[-_ ]?|[Tt]ensor[-_ ]?|\u2297[-_ ]?)(?:MIKE|[Mm]ike)(?:[-_]?V)?(?![a-z])|(?:MIKE|mike)[-_](?:KEM|kem|PKE|pke)(?![A-Za-z])|MIKE(?![A-Za-z])(?=[^\n]*(?:[Ii]sogen|[Ss]upersingular|SQI[-_]?sign|sqisign))|MIKE(?![A-Za-z])(?<=(?:[Ii]sogen|[Ss]upersingular|SQI[-_]?sign|sqisign)[^\n]*MIKE))/ },
+    re: /(?<![A-Za-z])(?:(?:[Rr]igorous[-_ ]?|[Tt]ensor[-_ ]?|\u2297[-_ ]?)(?:MIKE|[Mm]ike)(?:[-_]?V)?(?![a-z])|(?:MIKE|mike)[-_](?:KEM|kem|PKE|pke)(?![A-Za-z]))/,
+    ctx: /[Ii]sogen|[Ss]upersingular|SQI[-_]?sign|sqisign/, reCtx: /(?<![A-Za-z])MIKE(?![A-Za-z])/ },
   { id: 'scallop', name: 'SCALLOP (isogeny group action) and variants', primitive: 'key-agree', fns: ['keygen', 'keyderive'],
     status: 'en-revision', advisory: ADVISORY_SCALLOP,
-    re: /(?<![A-Za-z])(?:SCALLOP[-_ ]?HD(?![A-Za-z])|PEARL[-_ ]?SCALLOP(?![A-Za-z])|SCALLOP(?=[^\n]*(?:isogen|supersingular|csidh|group[-_ ]?action))|(?<=(?:isogen|supersingular|csidh|group[-_ ]?action)[^\n]*)SCALLOP)/i },
+    re: /(?<![A-Za-z])(?:SCALLOP[-_ ]?HD(?![A-Za-z])|PEARL[-_ ]?SCALLOP(?![A-Za-z]))/i,
+    ctx: /isogen|supersingular|csidh|group[-_ ]?action/i, reCtx: /(?<![A-Za-z])SCALLOP/i },
 ];
 
 /**
@@ -959,6 +962,18 @@ for (const f of files) {
     // la documentacion seria ruido, y las ubicaciones solo se guardan cuando el uso es codigo real.
     for (const r of UNDER_REVIEW) {
       const ms = [...line.matchAll(asGlobal(r.re))];
+      // Contexto evaluado UNA vez por linea (lineal). Antes iba dentro del patron como
+      // (?=[^\n]*...) / (?<=...[^\n]*), que re-recorre la linea en cada aparicion: O(k*n).
+      // Sin doble conteo: un token suelto dentro de un acierto de r.re no suma. Ambas listas salen
+      // ordenadas y sin solapes, asi que basta un recorrido conjunto (lineal; un .some() por token
+      // volvia a ser O(k^2) con una linea densa de PRISM_id junto a «isogeny»).
+      if (r.ctx && r.ctx.test(line)) {
+        const base = ms.length; let j = 0;
+        for (const m of line.matchAll(asGlobal(r.reCtx))) {
+          while (j < base && ms[j].index + ms[j][0].length <= m.index) j++;
+          if (!(j < base && m.index >= ms[j].index)) ms.push(m);
+        }
+      }
       if (!ms.length) continue;
       if (!review.has(r.id)) {
         review.set(r.id, { def: r, name: r.name, hits: [], codeLines: 0,

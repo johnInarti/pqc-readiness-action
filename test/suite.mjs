@@ -1008,6 +1008,38 @@ check('E13: the isogeny advisories cite the paper as unreviewed and conditional,
   assert(!/broken|\broto\b|\brota\b|quantum-proof|certified/i.test(all), 'an output calls an isogeny scheme broken or overclaims');
 });
 
+check('E13 red team: a 2 MB file of bare PRISM/MIKE/SCALLOP tokens scans in seconds, not minutes (no O(k*n) lookaround)', () => {
+  const line = 'PRISM MIKE SCALLOP '.repeat(10450).slice(0, 199000);
+  const d = fixture('iso-redos', { 'big.js': (line + '\n').repeat(10) });
+  const t0 = Date.now();
+  const r = run([`--path=${d}`, '--output=iso-redos.json']);
+  const dt = Date.now() - t0;
+  assert(r.code === 0, `scan failed (exit ${r.code})`);
+  assert(dt < 15000, `pathological file took ${dt} ms (was ~157 s before the fix)`);
+  assert(reviewIds(JSON.parse(fs.readFileSync(path.join(WORK, 'iso-redos.json'), 'utf8'))).length === 0, 'bare tokens without context were flagged');
+});
+check('E13 red team: a dense line of PRISM_id next to "isogeny" stays linear (no quadratic overlap check)', () => {
+  const line = ('isogeny ' + 'PRISM_id '.repeat(22200)).slice(0, 199000);
+  const d = fixture('iso-dense', { 'big.js': (line + '\n').repeat(10) });
+  const t0 = Date.now();
+  const r = run([`--path=${d}`, '--output=iso-dense.json']);
+  const dt = Date.now() - t0;
+  assert(r.code === 0, `scan failed (exit ${r.code})`);
+  assert(dt < 8000, `dense file took ${dt} ms (a per-token overlap scan made it ~16 s)`);
+  const doc = JSON.parse(fs.readFileSync(path.join(WORK, 'iso-dense.json'), 'utf8'));
+  const c = doc.components.find((x) => x['bom-ref'] === 'crypto/under-review/prism');
+  // 22 110 whole «PRISM_id» per line, 10 lines; the bare-token pass must not count them a second time.
+  assert(c && Number(prop(c, 'fractalai:occurrences')) === 221100, `PRISM occurrences: ${c && prop(c, 'fractalai:occurrences')} (want 221100)`);
+});
+check('E13 red team: libsqisign is detected; context still gates bare tokens and is not double counted', () => {
+  const d = fixture('iso-rt2', { 'a.c': 'void *h = dlopen("libsqisign.so", RTLD_NOW);\n', 'b.py': 'k = pearl_scallop_keygen(s)  # SCALLOP isogeny\n' });
+  run([`--path=${d}`, '--output=iso-rt2.json']);
+  const doc = JSON.parse(fs.readFileSync(path.join(WORK, 'iso-rt2.json'), 'utf8'));
+  const c = (id) => doc.components.find((x) => x['bom-ref'] === `crypto/under-review/${id}`);
+  assert(c('sqisign') && Number(prop(c('sqisign'), 'fractalai:occurrences')) === 1, 'libsqisign not detected');
+  assert(c('scallop') && Number(prop(c('scallop'), 'fractalai:occurrences')) === 1, `SCALLOP double counted or missed: ${c('scallop') && prop(c('scallop'), 'fractalai:occurrences')}`);
+});
+
 // ───────────────────────── National profiles (v1.4.0) ─────────────────────────
 // Every rule of a profile must carry a verbatim quote, a section and an https source. The suite
 // proves the shipped profiles meet that, that a profile without a quote is REFUSED (not skipped),
@@ -1089,7 +1121,7 @@ const goldenNorm = (s) => s
   .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
   .replace(/Generated \S+ by/g, 'Generated <time> by')
   .replace(/PQC_EOF_[0-9a-f]{32}/g, 'PQC_EOF_<rand>')
-  .replace(/1\.[34567]\.0/g, '<version>');
+  .replace(/1\.[345678]\.0/g, '<version>');
 
 check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c; v1.7.0 lowered the unparameterised PQC level on purpose)', () => {
   const GOLD = path.join(HERE, 'golden', 'v1.3.0');

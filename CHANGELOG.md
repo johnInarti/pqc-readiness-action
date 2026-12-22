@@ -5,6 +5,65 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## v1.8.0 (2026-12-22, not yet released)
+
+### Isogeny schemes under review: SQIsign, PRISM, MIKE, SCALLOP / Esquemas de isogenias en revisión
+
+**English.** Four families join FN-DSA / Falcon in the third status, `en-revision`: SQIsign, PRISM,
+MIKE and SCALLOP. A paper of 21 December 2026 (hexagonmath 2612.05516v1) claims a subexponential
+quantum algorithm for the supersingular endomorphism ring problem that, assuming GRH for
+Rankin-Selberg L-functions, would put round-3 SQIsign parameters below their NIST categories (about
+2^42 logical qubits for category 1: not practical), names PRISM and tensor-MIKE among the affected
+schemes, and claims a classical polynomial-time inversion of the SCALLOP group action (Theorem F; not
+CSIDH). The paper page says it is primarily AI-generated and not checked by any human; NIST has not
+ruled. Each advisory (English and Spanish, with sources) says that and nothing more: no scheme is
+called broken.
+
+- An advisory only, as for FN-DSA: SARIF level `note` with no security severity, its own
+  `advisories` output, and **no change** to `findings`, the badge, the baseline or any gate.
+- Detection requires cryptographic context, because PRISM, MIKE and SCALLOP are ordinary words:
+  SQIsign by name (including `libsqisign`); PRISM only with a scheme suffix or an isogeny word on the
+  line; MIKE only in its scheme spellings or upper-case with an isogeny word (`Mike`, a person, never
+  matches); SCALLOP only as `SCALLOP-HD`, `PEARL-SCALLOP` or with an isogeny / CSIDH / group-action
+  word. Mentions in documentation and comments are not counted. No OID is emitted (none assigned).
+- Measured on fractal-ai@904d30c24 (`git archive`): `findings` 856 before and after; SARIF results,
+  badge and baseline unchanged apart from the tool version string; the CBOM only gains the
+  `sqisign` component with 0 occurrences in code.
+
+### Fixed before release: a linear-time context check (ReDoS) / Corregido antes de publicar: contexto en tiempo lineal
+
+The first version of the PRISM, MIKE and SCALLOP rules put the context inside the pattern as
+`(?=[^\n]*…)` / `(?<=…[^\n]*)`, which re-reads the whole line for every candidate token: O(k·n). A
+crafted 2 MB file of bare tokens took about 157 s against 0 s before, and the deadline is only checked
+between files, so a pull request could stall the job. The context word is now tested **once per
+line** and the bare token matched on its own; a bare token inside a scheme match is not counted twice,
+and that overlap check is a single merged pass (a per-token check was still quadratic: a dense 2 MB line
+of `PRISM_id` next to "isogeny" took 16 s). Both files now scan in well under a second. `libsqisign`
+(missed because of the `lib` prefix) is now detected. Three checks cover this, and each fails against
+the rules it replaces.
+
+### Receipt hardening (experiment tooling, not part of the action) / Recibo endurecido
+
+The ML-DSA-65 receipt produced alongside this change (outside this repository) was hardened: the
+verifier now requires the issuer key fingerprint (`--clave-esperada`) from a channel independent of the
+receipt and refuses to run without it; it rejects duplicate JSON keys, takes every value from the signed
+canonical form and checks the signed `under_review` list against the CBOM; signatures use a non-empty
+FIPS 204 context (the receipt type). `signed_at_utc` remains a statement by the signer, not a
+third-party timestamp: the receipt does not prove *when* anything was known.
+
+**Español.** Cuatro familias se suman a FN-DSA / Falcon en el tercer estado, `en-revision`: SQIsign,
+PRISM, MIKE y SCALLOP, por el artículo del 21-dic-2026 (hexagonmath 2612.05516v1), sin revisión humana
+y condicionado a GRH salvo el resultado clásico sobre SCALLOP (Teorema F); no es práctico y NIST no se
+ha pronunciado. Es solo un aviso: no cambia `findings`, insignia, línea base ni puertas, y exige
+contexto criptográfico (PRISM, MIKE y SCALLOP son palabras comunes). Antes de publicar se corrigió un
+ReDoS: el contexto se evalúa una vez por línea y el control de solapes es un solo recorrido (los archivos
+patológicos de 2 MB pasan de ~157 s y ~16 s a menos de un segundo) y se detecta
+`libsqisign`. El recibo del experimento exige ahora la huella de la clave del emisor obtenida por otro
+canal, rechaza claves JSON duplicadas, contrasta el CBOM y firma con contexto FIPS 204; `signed_at_utc`
+sigue siendo una afirmación del firmante, no un sello de tiempo.
+
+---
+
 ## v1.7.0 (2026-12-18)
 
 ### Correction: the main CBOM overstated the level of ML-KEM, ML-DSA and SLH-DSA / Corrección: el CBOM principal exageraba el nivel de ML-KEM, ML-DSA y SLH-DSA

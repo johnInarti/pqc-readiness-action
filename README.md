@@ -47,8 +47,8 @@ push, for free.
 - Scans your manifests and source for known quantum-vulnerable primitives: RSA, ECDSA,
   ECDH/X25519, Ed25519/EdDSA, Diffie-Hellman, DSA.
 - Also reports what is **already quantum-resistant** (ML-DSA, ML-KEM, SLH-DSA, AES-256,
-  SHA-2/3), so the inventory is not one-sided, and flags FN-DSA / Falcon as **under review**
-  (an advisory that changes no count; see below).
+  SHA-2/3), so the inventory is not one-sided, and flags FN-DSA / Falcon and the isogeny schemes
+  SQIsign, PRISM, MIKE and SCALLOP as **under review** (an advisory that changes no count; see below).
 - Parses the **X.509 certificates committed in the repository** and flags CA certificates with an
   ECDSA P-256 key, which the Chrome Root Program plans to block in chains to its root store from
   15 March 2027 (an advisory that changes no count; see below).
@@ -90,11 +90,13 @@ RSA is ranked with the first group even though it also signs. A static scan cann
 transport from signing, and where the two readings differ we take the one that implies retroactive
 exposure. That is stated here rather than hidden inside a score.
 
-## A third status: under review (FN-DSA / Falcon)
+## A third status: under review (FN-DSA / Falcon; SQIsign, PRISM, MIKE, SCALLOP)
 
 Since v1.3.0 a component can be **vulnerable**, **resistant**, or **under review** (`en-revision`
-in the CBOM). Today exactly one family carries the third status: **FN-DSA / Falcon**, the
-NTRU-lattice signature that NIST is standardising as FIPS 206, which is still a draft.
+in the CBOM). Today five families carry the third status: **FN-DSA / Falcon**, the
+NTRU-lattice signature that NIST is standardising as FIPS 206, which is still a draft, and, since
+v1.8.0, the isogeny schemes **SQIsign, PRISM, MIKE and SCALLOP** (see
+[Isogeny schemes](#isogeny-schemes-sqisign-prism-mike-scallop-v180) below).
 
 It is **not** reported as vulnerable, and nothing here says it is. The reason it is not listed as
 plainly resistant either, in one line:
@@ -125,6 +127,34 @@ What the advisory does and does not touch:
   test suite proves it.
 - Before v1.3.0, `FN-DSA` was matched by the DSA rule and reported as **legacy DSA**. That false
   positive is fixed.
+
+### Isogeny schemes: SQIsign, PRISM, MIKE, SCALLOP (v1.8.0)
+
+A paper of 21 December 2026 ([hexagonmath 2612.05516v1](https://hexagonmath.org/pdf/2612.05516v1),
+discussed on [pqc-forum](https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/CZmm6jeGy64)) claims
+a subexponential quantum algorithm for the supersingular endomorphism ring problem that, assuming GRH
+for Rankin-Selberg L-functions, would put round-3 SQIsign parameters below their NIST categories (about
+2^42 logical qubits for category 1: not practical), names PRISM and tensor-MIKE among the affected
+schemes, and claims a classical polynomial-time inversion of the SCALLOP group action (its Theorem F;
+it says this does not apply to CSIDH). The paper page states that it is primarily AI-generated and not
+checked by any human. NIST has not ruled on it. The advisory says exactly that: it never calls any of
+these schemes broken.
+
+Same rules as for FN-DSA: `note` level, no count, badge, baseline or gate moves. Detection requires
+cryptographic context, because three of the four names are ordinary words:
+
+- **SQIsign**: the name is enough (`sqisign`, `SQI-sign`, `SQIsignHD`, `libsqisign`, `OQS_SIG_alg_sqisign_*`).
+- **PRISM**: only with a scheme suffix (`PRISM_sign`, `prism-id`, `PRISM_keygen`, `PrismSignature`)
+  or with an isogeny word on the same line (`isogen*`, `supersingular`, `SQIsign`). `prismjs`,
+  Prisma and Atala PRISM are not flagged.
+- **MIKE**: only `RigorousMIKE`, `tensor_mike` / `⊗-MIKE`, `mike_kem` / `MIKE-KEM` / `PKE`, or upper-case
+  `MIKE` with an isogeny word on the line. `Mike` (a person's name) never matches, even next to
+  "isogeny".
+- **SCALLOP**: only `SCALLOP-HD`, `PEARL-SCALLOP`, or with `isogen*`, `supersingular`, `CSIDH` or
+  `group action` on the line.
+
+The context word is tested once per line, in linear time; a bare token is then matched on its own.
+No OID is emitted: none is assigned to these schemes that we could cite.
 
 ## National profiles: one scan, every national guide
 
@@ -640,7 +670,7 @@ jobs:
 | `truncated` | `true` when the scan could not read everything, so a clean result must not be read as clean. |
 | `profile-conflicts` | Only with two or more profiles: how many detected algorithms (plus hybrid postures) the selected guides judge differently. |
 | `calendar-earliest-days` | Only with `calendar`: days to the earliest calendar date that applies to a family found in code. Negative once passed. |
-| `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon). Never part of `findings`. |
+| `advisories` | Post-quantum families found in code whose status is under review (today FN-DSA / Falcon, SQIsign, PRISM, MIKE and SCALLOP). Never part of `findings`. |
 | `p256-ca-certificates` | Only when the repository contains X.509 certificates: distinct CA certificates with an ECDSA P-256 key (Chrome Root Program policy, advisory). Never part of `findings`. |
 | `evidence-cbom` | Only with `evidence-cbom`: path to the evidence CBOM. |
 | `evidence-conflicts` | Only with `evidence-cbom`: device verifications that contradict a declaration or a detection. Informational; never fails the step. |
