@@ -890,6 +890,124 @@ check('a Falcon mention only in docs or comments is inventoried but not advised 
   assert(!sarif.runs[0].results.some((x) => x.ruleId === 'pqc/fn-dsa-under-review'), 'SARIF annotated a doc mention');
 });
 
+// ─────────────── E13: isogenias (SQIsign, PRISM, MIKE, SCALLOP) en revisión, 22-dic-2026 ───────────────
+// Mismo tercer estado que FN-DSA. Lo que importa aquí es el contexto: `prism`, `mike` y `scallop`
+// son palabras comunes (prismjs, Prisma, Atala PRISM, un contacto llamado Mike, scallopy, CSS) y
+// marcarlas sería ruido que nadie volvería a leer. SQIsign no es palabra común y basta su nombre.
+const ISOGENY_IDS = ['sqisign', 'prism', 'mike', 'scallop'];
+const reviewIds = (doc) => doc.components.filter((c) => prop(c, 'fractalai:status') === 'en-revision').map((c) => c['bom-ref'].split('/').pop());
+const ISOGENY_POSITIVE = [
+  ['sqisign', 'p01.c', 'const char *alg = OQS_SIG_alg_sqisign_lvl1;'],
+  ['sqisign', 'p02.py', 'sig = oqs.Signature("SQIsign-lvl1")'],
+  ['sqisign', 'p03.rs', 'use pqcrypto_sqisign::sqisign_lvl3;'],
+  ['sqisign', 'p04.py', 'from pqcrypto.sign.sqisign_lvl5 import sign'],
+  ['sqisign', 'p05.c', 'int rc = sqisign_keypair(pk, sk);'],
+  ['sqisign', 'p06.c', 'crypto_sign_sqisign_lvl1(sm, &smlen, m, mlen, sk);'],
+  ['sqisign', 'p07.toml', 'pqcrypto-sqisign = "0.1.0"'],
+  ['sqisign', 'p08.ts', 'const alg = "SQIsign";'],
+  ['sqisign', 'p09.ts', 'const v = new SQIsignHD(params);'],
+  ['sqisign', 'p10.go', 's, err := sqisign.NewSigner(sqisign.Level1)'],
+  ['prism', 'p11.c', 'int rc = prism_sign(sig, msg, mlen, sk);'],
+  ['prism', 'p12.c', 'PRISM_keygen(&pk, &sk);'],
+  ['prism', 'p13.py', 'sig = PRISM.sign(msg)  # isogeny-based PRISM signature'],
+  ['prism', 'p14.ts', 'const s = new PrismSignature(supersingularCurve);'],
+  ['prism', 'p15.rs', 'let kp = prism_id::keygen(&isogeny_params);'],
+  ['mike', 'p16.py', 'kem = RigorousMIKE_V(params)'],
+  ['mike', 'p17.c', 'int rc = mike_kem_keypair(pk, sk);'],
+  ['mike', 'p18.c', 'tensor_mike_encaps(ct, ss, pk);'],
+  ['mike', 'p19.py', 'scheme = "⊗-MIKE"'],
+  ['mike', 'p20.ts', 'const kem = new MIKE(isogenyParams); // supersingular KEM'],
+  ['scallop', 'p21.c', 'SCALLOP_HD_group_action(E, ideal);'],
+  ['scallop', 'p22.py', 'pk = pearl_scallop_keygen(seed)'],
+  ['scallop', 'p23.ts', 'const ga = scallopGroupAction(curve);'],
+  ['scallop', 'p24.py', 'E2 = scallop.action(E, ideal)  # SCALLOP isogeny group action'],
+];
+const ISOGENY_NEGATIVE = {
+  'n01.ts': 'const name = "Mike";', 'n02.py': 'mike.send(email)', 'n03.py': 'MIKE = "alpha"  # NATO phonetic alphabet',
+  'n04.ts': "{ contactName: 'Mike Smith', company: 'Acme' }", 'n05.ts': "import Prism from 'prismjs';", 'n06.ts': 'Prism.highlightAll();',
+  'n07.ts': "import { PrismaClient } from '@prisma/client';",
+  'n08.json': '{ "dependencies": { "prism-react-renderer": "^2.0.0", "prismjs": "^1.29.0" } }',
+  'n09.ts': "{ companyName: 'Atala PRISM (Cardano)', industry: 'government' }",
+  'n10.md': 'Robotic process automation vendors (UiPath, Blue Prism) operate in enterprise environments.',
+  'n11.py': 'PRISM was a surveillance program disclosed in 2013.', 'n12.c': 'int prism_signal = 3;',
+  'n13.ts': 'function prismSignup(user) { return user; }', 'n14.py': 'MODE_PRISM = 2', 'n15.py': 'scallop = Seafood("scallop")',
+  'n16.py': 'import scallopy', 'n17.css': '.edge { border-style: scallop; }', 'n18.ts': 'class ScallopShell extends Shape {}',
+  'n19.c': 'int mike_kemp = 1;', 'n20.ts': 'const geometry = new PrismGeometry(3, 1); // triangular prism',
+  'n21.ts': '// TODO(mike): review this prism shader', 'n22.py': 'sig = sqi_score + signal  # unrelated',
+  'n23.ts': 'const msg = "Mike from sales asked about the prism logo";',
+  'n24.md': 'Mike reviewed the lattice and isogeny section of the roadmap.',
+};
+
+check('E13: detects SQIsign, PRISM, MIKE and SCALLOP in cryptographic context as under review, under the right id', () => {
+  for (const [id, file, line] of ISOGENY_POSITIVE) {
+    const d = fixture(`iso-${file}`, { [file]: line + '\n' });
+    run([`--path=${d}`, `--output=iso-${file}.json`]);
+    const doc = cbom(`iso-${file}.json`);
+    const ids = reviewIds(doc).filter((x) => ISOGENY_IDS.includes(x));
+    assert(ids.length === 1 && ids[0] === id, `${line} -> expected [${id}], got [${ids}]`);
+    const c = doc.components.find((x) => x['bom-ref'] === `crypto/under-review/${id}`);
+    assert(Number(prop(c, 'fractalai:occurrences')) >= 1, `no code occurrence counted for: ${line}`);
+    assert(vulnNames(doc).length === 0, `reported as VULNERABLE: ${line} -> ${vulnNames(doc)}`);
+  }
+});
+
+check('E13: bare "mike", "prism" and "scallop" (people, prismjs, Prisma, Atala PRISM, seafood, CSS) are never flagged', () => {
+  const d = fixture('isoneg', ISOGENY_NEGATIVE);
+  run([`--path=${d}`, '--output=isoneg.json']);
+  const doc = cbom('isoneg.json');
+  const ids = reviewIds(doc).filter((x) => ISOGENY_IDS.includes(x));
+  assert(ids.length === 0, `false positive(s): ${ids.map((id) => JSON.stringify(doc.components.find((c) => c['bom-ref'] === `crypto/under-review/${id}`).properties))}`);
+});
+
+check('E13: the isogeny advisories change no count, badge, baseline, gate or occurrences_total', () => {
+  const only = fixture('isoonly', { 'a.c': 'int rc = sqisign_keypair(pk, sk);\nPRISM_keygen(&pk, &sk);\nint r2 = mike_kem_keypair(pk, sk);\nSCALLOP_HD_group_action(E, ideal);\n' });
+  const go = path.join(WORK, 'go-iso.txt');
+  fs.writeFileSync(go, '');
+  const r = run([`--path=${only}`, '--output=isoonly.json', '--badge=iso-badge.json', '--fail-on-findings=true',
+    '--baseline=iso-base.json', '--write-baseline=true'], { GITHUB_OUTPUT: go });
+  assert(r.code === 0, `fail-on-findings tripped on advisories alone (exit ${r.code})`);
+  const outs = fs.readFileSync(go, 'utf8');
+  assert(/findings=0/.test(outs), 'an isogeny advisory was counted as a finding');
+  assert(/advisories=4/.test(outs), `expected advisories=4, got ${(outs.match(/advisories=\d+/) || [])[0]}`);
+  assert(/nothing matched/.test(fs.readFileSync(path.join(WORK, 'iso-badge.json'), 'utf8')), 'the badge moved because of an advisory');
+  const base = JSON.parse(fs.readFileSync(path.join(WORK, 'iso-base.json'), 'utf8'));
+  assert(Object.keys(base.counts).length === 0, `an advisory entered the baseline: ${JSON.stringify(base.counts)}`);
+  const total = (doc) => doc.metadata.properties.find((p) => p.name === 'fractalai:occurrences_total').value;
+  const d = fixture('isonum', { 'a.ts': 'const v = new SQIsignHD(p);\nconst k = crypto.createECDH("prime256v1");\n' });
+  const ctl = fixture('isoctl', { 'a.ts': 'const v = 1;\nconst k = crypto.createECDH("prime256v1");\n' });
+  run([`--path=${d}`, '--output=isonum.json']);
+  run([`--path=${ctl}`, '--output=isoctl.json']);
+  assert(total(cbom('isonum.json')) === total(cbom('isoctl.json')), 'occurrences_total counted an isogeny advisory');
+  assert(JSON.stringify(vulnNames(cbom('isonum.json'))) === JSON.stringify(vulnNames(cbom('isoctl.json'))), 'findings changed with an isogeny advisory');
+});
+
+check('E13: the isogeny advisories cite the paper as unreviewed and conditional, at SARIF level note, and never say broken', () => {
+  const d = fixture('isoout', { 'sig.py': 'sig = oqs.Signature("SQIsign-lvl1")\n', 'ga.c': 'SCALLOP_HD_group_action(E, ideal);\n' });
+  run([`--path=${d}`, '--output=isoout.json', '--sarif=isoout.sarif', '--report=isoout.md']);
+  const doc = cbom('isoout.json');
+  const sq = doc.components.find((c) => c['bom-ref'] === 'crypto/under-review/sqisign');
+  const sc = doc.components.find((c) => c['bom-ref'] === 'crypto/under-review/scallop');
+  assert(sq && sc, 'missing isogeny under-review components');
+  for (const c of [sq, sc]) {
+    assert(prop(c, 'fractalai:status_label') === 'under review', 'missing English status label');
+    assert(/2612\.05516v1/.test(prop(c, 'fractalai:advisory')) && /not checked by any human/.test(prop(c, 'fractalai:advisory')), 'advisory does not cite the paper as unreviewed');
+    assert(/hexagonmath\.org/.test(prop(c, 'fractalai:advisory_sources')) && /pqc-forum/.test(prop(c, 'fractalai:advisory_sources')), 'advisory sources missing');
+    assert(/sin revision humana/.test(prop(c, 'fractalai:advisory_es')), 'missing Spanish one-line reason');
+  }
+  assert(/GRH/.test(prop(sq, 'fractalai:advisory')) && /not practical/.test(prop(sq, 'fractalai:advisory')), 'SQIsign advisory omits the GRH condition or practicality');
+  assert(/Theorem F/.test(prop(sc, 'fractalai:advisory')) && /CSIDH/.test(prop(sc, 'fractalai:advisory')), 'SCALLOP advisory omits Theorem F or the CSIDH exclusion');
+  const sarif = JSON.parse(fs.readFileSync(path.join(WORK, 'isoout.sarif'), 'utf8'));
+  for (const id of ['sqisign', 'scallop']) {
+    const res = sarif.runs[0].results.filter((x) => x.ruleId === `pqc/${id}-under-review`);
+    assert(res.length === 1 && res[0].level === 'note', `SARIF advisory for ${id} missing or not at level note`);
+    const rule = sarif.runs[0].tool.driver.rules.find((x) => x.id === `pqc/${id}-under-review`);
+    assert(rule && !rule.properties['security-severity'], `the ${id} advisory rule carries a security severity`);
+  }
+  const md = fs.readFileSync(path.join(WORK, 'isoout.md'), 'utf8');
+  const all = [JSON.stringify(doc), JSON.stringify(sarif), md].join('\n');
+  assert(!/broken|\broto\b|\brota\b|quantum-proof|certified/i.test(all), 'an output calls an isogeny scheme broken or overclaims');
+});
+
 // ───────────────────────── National profiles (v1.4.0) ─────────────────────────
 // Every rule of a profile must carry a verbatim quote, a section and an https source. The suite
 // proves the shipped profiles meet that, that a profile without a quote is REFUSED (not skipped),

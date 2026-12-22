@@ -384,12 +384,65 @@ const ADVISORY_FN_DSA = {
     'https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/lqP1B620Eus',
   ],
 };
+/**
+ * E13 (22-dic-2026): esquemas de isogenias supersingulares. Fuente: hexagonmath 2612.05516v1
+ * (21-dic-2026), anunciado en pqc-forum por Steve Weis (Anthropic). El propio articulo se etiqueta
+ * «Primarily AI-generated text» y «None of this contribution has been checked and understood by any
+ * human»; el resultado cuantico es condicional a GRH para funciones L de Rankin-Selberg y pide del
+ * orden de 2^42 cubits logicos (categoria 1). Nada de esto se presenta como «roto».
+ */
+const ISOGENY_SOURCES = [
+  'https://hexagonmath.org/pdf/2612.05516v1',
+  'https://hexagonmath.org/2612.05516v1',
+  'https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/CZmm6jeGy64',
+];
+const ISOGENY_CAVEAT = 'The paper is labelled primarily AI-generated and not checked by any human; NIST has not ruled. An advisory to track, not a finding and not a deprecation.';
+const ADVISORY_SQISIGN = {
+  en: `Under review: a paper of 21 Dec 2026 (hexagonmath 2612.05516v1) claims a subexponential quantum algorithm for the supersingular endomorphism ring problem that, assuming GRH for Rankin-Selberg L-functions, puts round-3 SQIsign parameters below their NIST categories (about 2^73 gates on 2^42 logical qubits for category 1; not practical). ${ISOGENY_CAVEAT}`,
+  es: 'Articulo de 21-dic-2026 sin revision humana, condicionado a GRH: los parametros de 3.a ronda de SQIsign quedarian por debajo de su categoria NIST (unos 2^42 cubits logicos; no practico). NIST no se ha pronunciado.',
+  links: ISOGENY_SOURCES,
+};
+const ADVISORY_PRISM = {
+  en: `Under review: the paper of 21 Dec 2026 (hexagonmath 2612.05516v1) lists PRISM among the schemes whose public key is a supersingular curve whose endomorphism ring yields the secret key, so its conditional (GRH), quantum, not-practical claim against SQIsign applies to PRISM as well. ${ISOGENY_CAVEAT}`,
+  es: 'El articulo de 21-dic-2026 (sin revision humana, condicionado a GRH) incluye PRISM entre los esquemas afectados por la misma afirmacion cuantica no practica que SQIsign. NIST no se ha pronunciado.',
+  links: ISOGENY_SOURCES,
+};
+const ADVISORY_MIKE = {
+  en: `Under review: the paper of 21 Dec 2026 (hexagonmath 2612.05516v1) names tensor-MIKE among the affected schemes (same conditional, quantum, not-practical claim as for SQIsign); whether it reaches other MIKE variants such as RigorousMIKE-V was asked on pqc-forum and was unanswered when this advisory was compiled. ${ISOGENY_CAVEAT}`,
+  es: 'El articulo de 21-dic-2026 (sin revision humana, condicionado a GRH) nombra a tensor-MIKE entre los afectados; si alcanza a otras variantes (RigorousMIKE-V) estaba sin responder en pqc-forum.',
+  links: ISOGENY_SOURCES,
+};
+const ADVISORY_SCALLOP = {
+  en: `Under review: the paper of 21 Dec 2026 (hexagonmath 2612.05516v1, Theorem F) claims a classical, unconditional, polynomial-time inversion of the group action of SCALLOP and its variants, given an endomorphism with p inert in its quadratic field; it states that this does not apply to CSIDH. ${ISOGENY_CAVEAT}`,
+  es: 'El articulo de 21-dic-2026 (Teorema F, sin revision humana) afirma una inversion clasica en tiempo polinomico de la accion de grupo de SCALLOP y variantes; dice que no aplica a CSIDH. NIST no se ha pronunciado.',
+  links: ISOGENY_SOURCES,
+};
 const UNDER_REVIEW = [
   // nistQuantum y classical se emiten por la misma razon que en RESISTANT (un entero ausente se lee
   // como 0 tras un viaje por protobuf). Se declara el MINIMO de la familia: Falcon-512, nivel I.
   { id: 'fn-dsa', name: 'FN-DSA / Falcon (FIPS 206 draft)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
     nistQuantum: 1, classical: 128, levelBasis: true, status: 'en-revision', advisory: ADVISORY_FN_DSA,
     re: /(?<![A-Za-z])(?:Falcon[-_ ]?(?:padded[-_]?)?(?:512|1024)(?![0-9])|FN[-_]?DSA(?![A-Za-z])|fips[-_ ]?206(?![0-9])|pqcrypto[-_.]falcon|pqc\.crypto\.falcon)/i },
+  // E13 (22-dic-2026): isogenias. Ver ISOGENY_SOURCES arriba. Contexto criptografico obligatorio
+  // salvo SQIsign, cuyo nombre no es una palabra comun. `prism` (prismjs, Prisma, Atala PRISM,
+  // Blue Prism), `mike` (nombre de persona, alfabeto fonetico) y `scallop` (marisco, scallopy, CSS)
+  // NUNCA casan a secas: hace falta un sufijo de esquema o una palabra de isogenias en la linea.
+  // SQIsign declara el MINIMO de su familia (categoria I, 128 bits clasicos), como Falcon-512; para
+  // PRISM, MIKE y SCALLOP no se emite nivel porque no hay uno declarado que podamos citar.
+  { id: 'sqisign', name: 'SQIsign (NIST additional signatures, round 3)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    nistQuantum: 1, classical: 128, status: 'en-revision', advisory: ADVISORY_SQISIGN,
+    re: /(?<![A-Za-z])SQI[-_]?sign/i },
+  { id: 'prism', name: 'PRISM (isogeny-based identification and signature)', primitive: 'signature', fns: ['sign', 'verify', 'keygen'],
+    status: 'en-revision', advisory: ADVISORY_PRISM,
+    re: /(?<![A-Za-z])PRISM(?:[-_]?(?:id|sig|sign|keygen|verify)(?![A-Za-z])|[-_ ]?(?:signatures?|isogen[a-z]*)(?![A-Za-z])|(?![A-Za-z])(?=[^\n]*(?:isogen|supersingular|sqi[-_]?sign))|(?![A-Za-z])(?<=(?:isogen|supersingular|sqi[-_]?sign)[^\n]*PRISM))/i },
+  // Sin bandera i a proposito: «Mike» con mayuscula inicial es un nombre de persona y no debe casar
+  // ni siquiera junto a la palabra «isogeny» (un contacto que trabaja en isogenias no es un uso).
+  { id: 'mike', name: 'MIKE (isogeny-based key encapsulation)', primitive: 'kem', fns: ['encapsulate', 'decapsulate', 'keygen'],
+    status: 'en-revision', advisory: ADVISORY_MIKE,
+    re: /(?<![A-Za-z])(?:(?:[Rr]igorous[-_ ]?|[Tt]ensor[-_ ]?|\u2297[-_ ]?)(?:MIKE|[Mm]ike)(?:[-_]?V)?(?![a-z])|(?:MIKE|mike)[-_](?:KEM|kem|PKE|pke)(?![A-Za-z])|MIKE(?![A-Za-z])(?=[^\n]*(?:[Ii]sogen|[Ss]upersingular|SQI[-_]?sign|sqisign))|MIKE(?![A-Za-z])(?<=(?:[Ii]sogen|[Ss]upersingular|SQI[-_]?sign|sqisign)[^\n]*MIKE))/ },
+  { id: 'scallop', name: 'SCALLOP (isogeny group action) and variants', primitive: 'key-agree', fns: ['keygen', 'keyderive'],
+    status: 'en-revision', advisory: ADVISORY_SCALLOP,
+    re: /(?<![A-Za-z])(?:SCALLOP[-_ ]?HD(?![A-Za-z])|PEARL[-_ ]?SCALLOP(?![A-Za-z])|SCALLOP(?=[^\n]*(?:isogen|supersingular|csidh|group[-_ ]?action))|(?<=(?:isogen|supersingular|csidh|group[-_ ]?action)[^\n]*)SCALLOP)/i },
 ];
 
 /**
