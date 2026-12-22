@@ -134,7 +134,7 @@ A paper of 21 December 2026 ([hexagonmath 2612.05516v1](https://hexagonmath.org/
 discussed on [pqc-forum](https://groups.google.com/a/list.nist.gov/g/pqc-forum/c/CZmm6jeGy64)) claims
 a subexponential quantum algorithm for the supersingular endomorphism ring problem that, assuming GRH
 for Rankin-Selberg L-functions, would put round-3 SQIsign parameters below their NIST categories (about
-2^42 logical qubits for category 1: not practical), names PRISM and tensor-MIKE among the affected
+2^73 gates on 2^42 logical qubits for category 1: not practical), names PRISM and tensor-MIKE among the affected
 schemes, and claims a classical polynomial-time inversion of the SCALLOP group action (its Theorem F;
 it says this does not apply to CSIDH). The paper page states that it is primarily AI-generated and not
 checked by any human. NIST has not ruled on it. The advisory says exactly that: it never calls any of
@@ -144,7 +144,7 @@ Same rules as for FN-DSA: `note` level, no count, badge, baseline or gate moves.
 cryptographic context, because three of the four names are ordinary words:
 
 - **SQIsign**: the name is enough (`sqisign`, `SQI-sign`, `SQIsignHD`, `libsqisign`, `OQS_SIG_alg_sqisign_*`).
-- **PRISM**: only with a scheme suffix (`PRISM_sign`, `prism-id`, `PRISM_keygen`, `PrismSignature`)
+- **PRISM**: only with a scheme suffix (`PRISM_sign`, `prism-sig`, `PRISM_keygen`, `PrismSignature`)
   or with an isogeny word on the same line (`isogen*`, `supersingular`, `SQIsign`). `prismjs`,
   Prisma and Atala PRISM are not flagged.
 - **MIKE**: only `RigorousMIKE`, `tensor_mike` / `⊗-MIKE`, `mike_kem` / `MIKE-KEM` / `PKE`, or upper-case

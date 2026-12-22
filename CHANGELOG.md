@@ -5,7 +5,7 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
-## v1.8.0 (2026-12-22, not yet released)
+## v1.8.0 (2026-12-22)
 
 ### Isogeny schemes under review: SQIsign, PRISM, MIKE, SCALLOP / Esquemas de isogenias en revisión
 
@@ -13,7 +13,7 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 MIKE and SCALLOP. A paper of 21 December 2026 (hexagonmath 2612.05516v1) claims a subexponential
 quantum algorithm for the supersingular endomorphism ring problem that, assuming GRH for
 Rankin-Selberg L-functions, would put round-3 SQIsign parameters below their NIST categories (about
-2^42 logical qubits for category 1: not practical), names PRISM and tensor-MIKE among the affected
+2^73 gates on 2^42 logical qubits for category 1: not practical), names PRISM and tensor-MIKE among the affected
 schemes, and claims a classical polynomial-time inversion of the SCALLOP group action (Theorem F; not
 CSIDH). The paper page says it is primarily AI-generated and not checked by any human; NIST has not
 ruled. Each advisory (English and Spanish, with sources) says that and nothing more: no scheme is
@@ -42,6 +42,13 @@ of `PRISM_id` next to "isogeny" took 16 s). Both files now scan in well under a 
 (missed because of the `lib` prefix) is now detected. Three checks cover this, and each fails against
 the rules it replaces.
 
+A second review removed three false positives, all advisory notes that never touched a count: `SQI`
+as "Signal Quality Index" (`SQI-signal`, `SQIsignificance`), `prism_id` / `prismId` without an
+isogeny word on the line (an ordinary column or key name), and the English inflections of a bare
+`scallop` (`scallops`, `scalloped`, `scalloping`). One more check covers it (suite: 200 checks). The
+context word is still read on the whole line, so an unrelated `PRISM` or upper-case `MIKE` on a line
+that also says "isogeny" or "supersingular" is flagged: a known limit of the rule, for a note only.
+
 ### Receipt hardening (experiment tooling, not part of the action) / Recibo endurecido
 
 The ML-DSA-65 receipt produced alongside this change (outside this repository) was hardened: the
@@ -58,8 +65,12 @@ ha pronunciado. Es solo un aviso: no cambia `findings`, insignia, línea base ni
 contexto criptográfico (PRISM, MIKE y SCALLOP son palabras comunes). Antes de publicar se corrigió un
 ReDoS: el contexto se evalúa una vez por línea y el control de solapes es un solo recorrido (los archivos
 patológicos de 2 MB pasan de ~157 s y ~16 s a menos de un segundo) y se detecta
-`libsqisign`. El recibo del experimento exige ahora la huella de la clave del emisor obtenida por otro
-canal, rechaza claves JSON duplicadas, contrasta el CBOM y firma con contexto FIPS 204; `signed_at_utc`
+`libsqisign`. Una segunda revisión quitó tres falsos positivos (solo avisos, nunca recuentos):
+`SQI-signal` / `SQIsignificance`, `prism_id` / `prismId` sin palabra de isogenias en la línea y las
+flexiones inglesas de `scallop` suelto. La palabra de contexto se sigue leyendo en toda la línea:
+un `PRISM` o un `MIKE` en mayúsculas ajenos, en una línea que diga «isogeny» o «supersingular», se
+marcan; es un límite conocido de la regla, solo para un aviso. El recibo del
+experimento exige ahora la huella de la clave del emisor obtenida por otro canal, rechaza claves JSON duplicadas, contrasta el CBOM y firma con contexto FIPS 204; `signed_at_utc`
 sigue siendo una afirmación del firmante, no un sello de tiempo.
 
 ---
