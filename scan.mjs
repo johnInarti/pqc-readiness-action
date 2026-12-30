@@ -328,6 +328,31 @@ const VULNERABLE = [
 ];
 
 /**
+ * Post-quantum hybrid key-exchange names that carry a classical curve INSIDE the name: the TLS groups
+ * of RFC 10024 and the SSH methods with ML-KEM. The curve in the name is one half of a hybrid, not a
+ * classical key exchange, so it is not a finding. Only the characters of the name itself are masked: a
+ * curve anywhere else on the line still counts. Pre-standard hybrids (sntrup761x25519, Kyber drafts)
+ * are deliberately not here, so they keep being reported.
+ */
+const HYBRID_KEX = /(?<![A-Za-z0-9])(?:mlkem768[-_]?x25519|mlkem768[-_]?nistp256|mlkem1024[-_]?nistp384|x25519[-_]?mlkem768|secp256r1[-_]?mlkem768|secp384r1[-_]?mlkem1024)(?![A-Za-z0-9])/gi;
+/** Ends of a list of group names: anything but name characters, separators and quotes, or a space between two words. */
+const LIST_BREAK = /[^\w.@:,\/"'`|+*?^\-\s]|(?<=\w)\s+(?=\w)/g;
+/** ECDSA-family matches that are only a curve name, which in a list of groups is a key exchange. */
+const CURVE_NAME = /^(?:secp\d+r1|prime\d+v\d|P-?\d+|nistp\d+|X9_62_PRIME256V1)$/i;
+/** The hybrid names of a line, and which list of the line each position belongs to. Linear in the line. */
+function hybridSpans(line) {
+  const names = [...line.matchAll(HYBRID_KEX)].map((m) => [m.index, m.index + m[0].length]);
+  if (!names.length) return null;
+  const breaks = [...line.matchAll(LIST_BREAK)].map((m) => m.index);
+  // Both callers ask in increasing order of position, so a pointer that only advances is enough.
+  const cursor = () => { let b = 0; return (idx) => { while (b < breaks.length && breaks[b] < idx) b++; return b; }; };
+  const at = cursor();
+  // `KexAlgorithms -list` REMOVES the methods from OpenSSH's defaults: nothing in it is offered.
+  const lists = /KexAlgorithms[\s="']+-/i.test(line) ? new Set() : new Set(names.map(([a]) => at(a)));
+  return { names, lists, cursor };
+}
+
+/**
  * Primitives that are already quantum-resistant: reported so the inventory is not one-sided.
  *
  * `nistQuantum` and `classical` are emitted explicitly. CycloneDX carries these as integers, and a
@@ -924,9 +949,17 @@ for (const f of files) {
     const inComment = (idx) => regions !== null && regions.some(([a, b]) => idx >= a && idx < b);
     const kindAt = (idx) => (negated ? 'negated' : isDoc ? 'doc' : inComment(idx) ? 'comment' : isTestPath ? 'test' : 'code');
 
+    const hybrid = hybridSpans(line);
     for (const v of VULNERABLE) {
       if (v.manifestOnly && !isManifest) continue;
-      const ms = [...line.matchAll(asGlobal(v.re))];
+      let ms = [...line.matchAll(asGlobal(v.re))];
+      if (hybrid && ms.length) {
+        let h = 0;   // both lists are ordered: one merged pass
+        ms = ms.filter((m) => {
+          while (h < hybrid.names.length && hybrid.names[h][1] <= m.index) h++;
+          return !(h < hybrid.names.length && m.index >= hybrid.names[h][0]);
+        });
+      }
       if (!ms.length) continue;
       if (!found.has(v.id)) {
         found.set(v.id, { def: v, name: v.name, why: v.why, hits: [], lines: 0, codeLines: 0,
@@ -944,6 +977,13 @@ for (const f of files) {
         e.codeLines++;
         if (e.hits.length < MAX_LOCATIONS) e.hits.push({ file: rel, line: i + 1 });
         else e.truncated = true;
+        if (hybrid && v.primitive !== 'pke') {
+          const listOf = hybrid.cursor();
+          // `-X25519` in an OpenSSL group list removes the group, so it is not offered.
+          const offered = ms.some((m) => { const l = listOf(m.index); return hybrid.lists.has(l) && kindAt(m.index) === 'code'
+            && (v.primitive === 'key-agree' || CURVE_NAME.test(m[0])) && !/(?:^|[^A-Za-z0-9])-$/.test(line.slice(Math.max(0, m.index - 2), m.index)); });
+          if (offered) { e.fallback = (e.fallback || 0) + 1; (e.fallbackHits ||= []).length < MAX_LOCATIONS && e.fallbackHits.push({ file: rel, line: i + 1 }); }
+        }
       }
     }
     for (const r of RESISTANT) {
@@ -999,6 +1039,9 @@ for (const f of files) {
     if (SUBJECT_DETECT) SUBJECT_DETECT.detectLine(line, kindAt, profileCounts);
   }
 }
+
+/** What a classical group next to a hybrid one means. A note: it changes no count, badge, baseline or gate. */
+const fallbackNote = (e) => `${e.fallback} line(s) list this next to a post-quantum hybrid: a peer without the hybrid can still negotiate the classical option, and that session has no post-quantum protection. Removing it is a compatibility decision.`;
 
 /** Ocurrencias que cuentan para el titular: solo las que están en código real. */
 const codeOf = (e) => e.code;
@@ -1153,6 +1196,7 @@ const cbom = {
         { name: 'fractalai:why', value: e.why },
         { name: 'fractalai:occurrences', value: String(codeOf(e)) },
         { name: 'fractalai:matching_lines', value: String(e.codeLines) },
+        ...(e.fallback ? [{ name: 'fractalai:classical_fallback', value: fallbackNote(e) }] : []),
         // El desglose va al documento: una familia que solo aparece en comentarios, en
         // documentación, en vectores de prueba o en una línea que la PROHÍBE no es un sitio donde
         // el algoritmo vive, y contarla en el titular invertiría el sentido de un archivo de
@@ -1512,6 +1556,7 @@ function buildReport() {
       for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (codeOf(e) > e.hits.length) L.push(`- … ${codeOf(e) - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
+      if (e.fallback) L.push(`**Classical fallback.** ${fallbackNote(e)}`, '', ...e.fallbackHits.slice(0, 20).map((h) => `- ${mdLoc(h.file, h.line)}`), '');
     }
   }
 
@@ -1527,6 +1572,7 @@ function buildReport() {
       for (const h of e.hits.slice(0, 20)) L.push(`- ${mdLoc(h.file, h.line)}`);
       if (codeOf(e) > e.hits.length) L.push(`- … ${codeOf(e) - e.hits.length} more occurrence(s) not listed individually`);
       L.push('');
+      if (e.fallback) L.push(`**Classical fallback.** ${fallbackNote(e)}`, '', ...e.fallbackHits.slice(0, 20).map((h) => `- ${mdLoc(h.file, h.line)}`), '');
     }
   }
 
@@ -1800,6 +1846,7 @@ if (codeFamilies === 0) {
       const shown = Math.min(e.hits.length, MAX_LOCATIONS);
       console.log(dim(`      … and ${e.hits.length - 3} more; ${shown} location(s) listed in ${clean(OUT_LABEL)}`));
     }
+    if (e.fallback) console.log(dim(`      Classical fallback: ${fallbackNote(e)}`));
     console.log('');
   }
   if (totalAside) {
@@ -1876,7 +1923,7 @@ function redactForTransmission(doc, { coverage = null, sensitive = [] } = {}) {
     'fractalai:calendar_earliest', 'fractalai:mentions_not_counted', 'fractalai:locations_truncated', 'fractalai:advisory',
     'fractalai:advisory_es', 'fractalai:advisory_sources', 'fractalai:counts_toward_findings', 'fractalai:certificate_role',
     'fractalai:public_key', 'fractalai:policy', 'fractalai:policy_source', 'fractalai:policy_read_on', 'fractalai:policy_enforcement',
-    'fractalai:cannot_know', 'fractalai:validity_unreadable', 'fractalai:certificate_id']);
+    'fractalai:classical_fallback', 'fractalai:cannot_know', 'fractalai:validity_unreadable', 'fractalai:certificate_id']);
   const isGeneratedProp = (n) => GENERATED_PROPS.has(n) || n.startsWith('fractalai:profile:') || n.startsWith('fractalai:advisory_map:');
   const copy = JSON.parse(JSON.stringify(doc));
   let removed = 0; let certNames = 0; let withheld = 0;

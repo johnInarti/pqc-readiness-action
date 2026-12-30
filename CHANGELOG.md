@@ -5,6 +5,32 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## Unreleased
+
+### Hybrid names with a curve inside, and the classical fallback / Nombres híbridos con una curva dentro, y la alternativa clásica
+
+**English.** `mlkem768x25519-sha256`, `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` (SSH), and the
+TLS names written with a separator (`x25519_mlkem768`), were reported as classical X25519 or ECDSA because the
+name of the curve is part of the name of the hybrid. They no longer are. Only the characters of those exact
+names are masked: a curve anywhere else on the line still counts. **`findings` can go down** in repositories
+that name them.
+
+- **New note, no change to any count, badge, baseline or gate:** when a classical group is in the same list as
+  a hybrid (`X25519MLKEM768:X25519`), the finding says that a peer without the hybrid can still negotiate it.
+  In the console, the report and the CBOM (`fractalai:classical_fallback`).
+- **Not covered:** a list written over several lines; pre-standard hybrids (`sntrup761x25519`, Kyber drafts)
+  are still reported as X25519; P-256 in a list of groups is still filed under ECDSA.
+- Measured on openssh-portable@fe2fff0: X25519 173 to 145 occurrences, ECDSA 1463 to 1462. CIRCL, rustls,
+  Caddy and oqs-provider: counts unchanged.
+
+**Español.** Los nombres híbridos de SSH con ML-KEM y los de TLS escritos con separador se contaban como X25519
+o ECDSA clásicos, porque llevan el nombre de la curva dentro. Ya no. Solo se tapa ese nombre exacto: una curva en
+otra parte de la línea sigue contando. **`findings` puede bajar.** Además, si una opción clásica está en la misma
+lista que un híbrido, el hallazgo avisa de que aún se puede negociar; esa nota no cambia ninguna cifra ni puerta.
+No cubre listas en varias líneas, y los híbridos anteriores al estándar siguen contando como X25519.
+
+---
+
 ## v1.8.0 (2026-12-22)
 
 ### Isogeny schemes under review: SQIsign, PRISM, MIKE, SCALLOP / Esquemas de isogenias en revisión

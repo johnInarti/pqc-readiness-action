@@ -2864,6 +2864,68 @@ check('evidence CBOM: a committed evidence CBOM is not scanned as code on the ne
   assert(before.code === 0 && /1 existing CBOM\/SARIF inventory document/.test(before.out), 'the committed evidence CBOM was not recognised as an inventory document');
 });
 
+// ───────────── Hybrid key exchange: names with a curve inside, and the classical fallback ─────────────
+{
+  const scanOne = (line, file = 'conf/app.conf', extra = []) => {
+    const d = fixture('hyb', { [file]: `${line}\n` });
+    const r = run([`--path=${d}`, '--output=hyb.json', '--report=hyb.md', ...extra]);
+    assert(r.code === 0, `exit ${r.code}: ${r.out}`);
+    const doc = cbom('hyb.json');
+    const n = doc.components.filter((c) => /^crypto\/vulnerable\//.test(c['bom-ref']));
+    return { out: r.out, md: fs.readFileSync(path.join(WORK, 'hyb.md'), 'utf8'), pq: resistantNames(doc),
+      vuln: Object.fromEntries(n.map((c) => [c['bom-ref'].split('/').pop(), Number(c.properties.find((p) => p.name === 'fractalai:occurrences').value)])),
+      fallback: n.filter((c) => c.properties.some((p) => p.name === 'fractalai:classical_fallback')).map((c) => c['bom-ref'].split('/').pop()) };
+  };
+  const cases = (title, list) => check(title, () => {
+    for (const [line, vuln, fallback] of list) {
+      const r = scanOne(line);
+      assert(JSON.stringify(r.vuln) === JSON.stringify(vuln), `${line}: findings ${JSON.stringify(r.vuln)}, expected ${JSON.stringify(vuln)}`);
+      assert(r.fallback.join() === fallback, `${line}: fallback "${r.fallback}", expected "${fallback}"`);
+      assert(/Classical fallback/.test(r.out) === !!fallback && /\*\*Classical fallback\.\*\*/.test(r.md) === !!fallback, `${line}: console or report disagree with the CBOM`);
+      if (/mlkem/i.test(line)) assert(r.pq.includes('ML-KEM (FIPS 203)'), `${line}: the ML-KEM half left the inventory`);
+    }
+  });
+  cases('a hybrid name with the curve inside is not a classical finding (SSH and TLS)', [
+    ['KexAlgorithms mlkem768x25519-sha256', {}, ''],
+    ['KexAlgorithms mlkem768nistp256-sha256,mlkem1024nistp384-sha384', {}, ''],
+    ['ssl_groups X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024;', {}, ''],
+    ['group = x25519_mlkem768', {}, ''],
+  ]);
+  cases('a classical option in the same list is still a finding, and is named as a fallback', [
+    ['KexAlgorithms mlkem768x25519-sha256,curve25519-sha256', { x25519: 1 }, 'x25519'],
+    ['KexAlgorithms curve25519-sha256,mlkem768x25519-sha256', { x25519: 1 }, 'x25519'],
+    ['ssl_groups X25519MLKEM768:X25519;', { x25519: 1 }, 'x25519'],
+    ['ssl_groups X25519MLKEM768:prime256v1;', { ecdsa: 1 }, 'ecdsa'],
+    ['groups = ["X25519MLKEM768", "X25519"]', { x25519: 1 }, 'x25519'],
+    ['kx: []tls.CurveID{tls.X25519MLKEM768, tls.X25519}', { x25519: 1 }, 'x25519'],
+  ]);
+  cases('a removed group, a different list or a comparison is a finding without the fallback note', [
+    ['KexAlgorithms -curve25519-sha256,mlkem768x25519-sha256', { x25519: 1 }, ''],
+    ['ssl_groups X25519MLKEM768:-X25519;', { x25519: 1 }, ''],
+    ['if (g == X25519MLKEM768 || g == X25519) {}', { x25519: 1 }, ''],
+    ['use(X25519MLKEM768); sign(ES256)', { ecdsa: 1 }, ''],
+  ]);
+  cases('the mask covers only exact standard names: nothing classical hides behind it', [
+    ['x25519(sk, pk); mlkem768.encaps(pk2)', { x25519: 1 }, ''],
+    ['KexAlgorithms curve25519-sha256', { x25519: 1 }, ''],
+    ['KexAlgorithms sntrup761x25519-sha512@openssh.com', { x25519: 1 }, ''],
+    ['a = my_mlkem768x25519x; b = X25519', { x25519: 1 }, ''],
+    ['x25519_mlkem768_combine(x25519_sk)', { x25519: 1 }, ''],
+  ]);
+  check('hybrid mentions in documentation raise neither a finding nor a fallback note', () => {
+    const r = scanOne('ssl_groups X25519MLKEM768:X25519;', 'README.md');
+    assert(!r.vuln.x25519 && !r.fallback.length, JSON.stringify([r.vuln, r.fallback]));
+  });
+  check('a dense line of hybrid and classical names is read in linear time', () => {
+    for (const unit of ['X25519MLKEM768:X25519:', 'mlkem768x25519 X25519 ', '-X25519,x25519mlkem768{']) {
+      const t0 = Date.now();
+      const r = scanOne(unit.repeat(Math.floor(199990 / unit.length)));
+      assert(r.vuln.x25519 > 100, `${unit}: the line was not read`);
+      assert(Date.now() - t0 < 10_000, `${unit}: ${Date.now() - t0} ms`);
+    }
+  });
+}
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');
