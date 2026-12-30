@@ -75,6 +75,8 @@ for (let i = 0; i < given.length; i++) {
 const folder = set.get('path') ?? '.';
 if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) fail(`Not a folder: ${folder}`);
 
+try { fs.accessSync('.', fs.constants.W_OK); } catch { fail(`Cannot write in ${process.cwd()}. Run it from a folder you can write in and give the project as an argument.`); }
+
 // scan.mjs lets PQC_* variables win over arguments, which is right in the Action. In a terminal what
 // was typed decides, so a variable left over in the shell cannot change or switch off a gate.
 for (const k of Object.keys(process.env)) if (/^PQC_/i.test(k) && k.toUpperCase() !== 'PQC_TIMEOUT_MS') delete process.env[k];

@@ -2987,6 +2987,17 @@ check('command line: the gates work, and a PQC_* variable left in the shell cann
   assert(s.code === 0 && /Nothing was uploaded/.test(s.out) && !/seal/i.test(s.out), s.out);
 });
 
+check('command line: a folder without write permission gives one clear line, not a stack trace', () => {
+  if (process.platform === 'win32' || process.getuid() === 0) return;   // the permission does not apply there
+  const d = path.join(WORK, fixture('cli-ro', { 'a.js': 'x\n' }));
+  fs.chmodSync(d, 0o555);
+  try {
+    const r = cli([], {}, d);
+    assert(r.code === 2 && /Cannot write in/.test(r.out) && !/ {4}at /.test(r.out), r.out);
+    assert(cli([d, '--output=ro.json']).code === 0, 'the documented way out does not work');
+  } finally { fs.chmodSync(d, 0o755); }
+});
+
 check('command line: its options are exactly those scan.mjs reads, except seal; versions and test count agree', () => {
   const src = fs.readFileSync(SCAN, 'utf8');
   const known = new Set([...src.matchAll(/input\('PQC_[A-Z_]+', '([a-z-]+)'/g)].map((m) => m[1]));
