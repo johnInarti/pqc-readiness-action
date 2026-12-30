@@ -1,7 +1,7 @@
 # PQC Readiness Scan
 
 [![post-quantum](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/johnInarti/pqc-readiness-action/main/pqc-badge.json)](https://github.com/johnInarti/pqc-readiness-action/blob/main/PQC-REPORT.md)
-[![verified locally: 206 checks](https://img.shields.io/badge/verified%20locally-206%20checks-brightgreen)](VERIFICACION.md)
+[![verified locally: 213 checks](https://img.shields.io/badge/verified%20locally-213%20checks-brightgreen)](VERIFICACION.md)
 
 [English](README.md) · **Español**
 
