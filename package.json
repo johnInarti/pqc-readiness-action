@@ -1,6 +1,6 @@
 {
   "name": "@fractalai/pqc-readiness-scan",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "Find the quantum-vulnerable cryptography in a folder and write a CycloneDX CBOM. Runs on your machine; uploads nothing.",
   "license": "Apache-2.0",
   "author": "FRACTAL AI S.A.S.",

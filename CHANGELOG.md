@@ -5,7 +5,7 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
-## Unreleased
+## v1.9.0 (2026-12-30)
 
 **English.** One command outside GitHub: `npx github:johnInarti/pqc-readiness-action [folder] [options]`.
 - New `cli.mjs` and `package.json`, with no dependencies and no install scripts. The Action still runs `scan.mjs` directly.
