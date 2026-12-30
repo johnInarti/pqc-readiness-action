@@ -67,7 +67,7 @@ certificación.
 Una etiqueta se puede mover y un commit no. Si quiere saber con certeza qué código se ejecuta, fije el commit:
 
 ```yaml
-- uses: johnInarti/pqc-readiness-action@8033654f2bf20e6c453716345ac7a48928ba9c5c  # v1.8.1
+- uses: johnInarti/pqc-readiness-action@77c9f816c5e862f5cb905d6c719e3780430bf7c5  # v1.9.0
 ```
 
 ## Sin npx, o en un equipo sin internet

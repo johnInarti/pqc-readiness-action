@@ -60,7 +60,7 @@ not a certification. [More limits](#what-it-is-not).
 A tag can be moved and a commit cannot, so pin the commit if you want to be sure which code runs:
 
 ```yaml
-- uses: johnInarti/pqc-readiness-action@8033654f2bf20e6c453716345ac7a48928ba9c5c  # v1.8.1
+- uses: johnInarti/pqc-readiness-action@77c9f816c5e862f5cb905d6c719e3780430bf7c5  # v1.9.0
 ```
 
 [Full workflow and options](#usage) · [Stop new findings without fixing the old ones first](#the-ratchet-the-gate-you-can-actually-switch-on)
