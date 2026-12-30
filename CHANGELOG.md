@@ -5,6 +5,24 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
+## Unreleased
+
+**English.** One command outside GitHub: `npx github:johnInarti/pqc-readiness-action [folder] [options]`.
+- New `cli.mjs` and `package.json`, with no dependencies and no install scripts. The Action still runs `scan.mjs` directly.
+- In the command, an unknown, repeated or incomplete option stops with exit code 2. `scan.mjs` ignored it, so `--help` ran a scan and a mistyped gate passed. `scan.mjs` itself still ignores unknown arguments.
+- The command has no `--seal` option and ignores `PQC_SEAL`: nothing it accepts sends data.
+- nginx: `ssl_ecdh_curve` with only hybrid groups is no longer reported as ECDH.
+- New front page, also in Spanish (`README.es.md`).
+
+**Español.** Un solo comando fuera de GitHub: `npx github:johnInarti/pqc-readiness-action [carpeta] [opciones]`.
+- `cli.mjs` y `package.json` nuevos, sin dependencias ni scripts de instalación. La acción sigue ejecutando `scan.mjs` directamente.
+- En el comando, una opción desconocida, repetida o incompleta se detiene con código 2. `scan.mjs` la ignoraba: `--help` escaneaba y un control mal escrito pasaba. `scan.mjs` por sí solo sigue ignorando los argumentos desconocidos.
+- El comando no tiene la opción `--seal` e ignora `PQC_SEAL`: nada de lo que acepta envía datos.
+- nginx: `ssl_ecdh_curve` con solo grupos híbridos ya no se reporta como ECDH.
+- Portada nueva, también en español (`README.es.md`).
+
+---
+
 ## v1.8.1 (2026-12-30)
 
 ### Hybrid names with a curve inside, and the classical fallback / Nombres híbridos con una curva dentro, y la alternativa clásica

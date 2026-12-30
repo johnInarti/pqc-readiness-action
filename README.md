@@ -1,27 +1,77 @@
 # PQC Readiness Scan
 
 [![post-quantum](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/johnInarti/pqc-readiness-action/main/pqc-badge.json)](https://github.com/johnInarti/pqc-readiness-action/blob/main/PQC-REPORT.md)
-[![verified locally: 151 checks](https://img.shields.io/badge/verified%20locally-151%20checks-brightgreen)](VERIFICACION.md)
+[![verified locally: 206 checks](https://img.shields.io/badge/verified%20locally-206%20checks-brightgreen)](VERIFICACION.md)
 
-**Find the quantum-vulnerable cryptography in your repository and get a CycloneDX CBOM.**
-One line in your workflow. Free. Runs entirely in your runner — nothing is uploaded.
+**English** · [Español](README.es.md)
+
+**Find the cryptography in your code that a quantum computer would break, and what to replace it with.**
+Free and open source. It runs on your machine and uploads nothing.
+
+```sh
+npx github:johnInarti/pqc-readiness-action
+```
+
+Run it inside your project's folder. You need Node.js 20 or later and Git. No account and no key.
+
+```text
+PQC Readiness Scan — quantum-vulnerable cryptography in this repository
+2 files scanned · CycloneDX CBOM written to cbom.json
+
+2 quantum-vulnerable algorithm family(ies), 2 occurrence(s) in code:
+
+✗ X25519 / X448 — 1 occurrence(s) on 1 line(s)
+    Montgomery-curve key agreement, including the NaCl/libsodium box APIs. Same …
+    deploy/sshd_config.conf:1
+    Classical fallback: 1 line(s) list this next to a post-quantum hybrid: a peer without the …
+
+✗ RSA — 1 occurrence(s) on 1 line(s)
+    Signature and key transport. Deprecated after 2030, disallowed after 2035 (NIST IR 8547). …
+    src/pay.js:1
+
+Already quantum-resistant: ML-KEM (FIPS 203), SHA-2
+
+Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.
+This inventory is free and runs entirely on this machine. Nothing was uploaded.
+```
+
+<sub>Real output for a two-file example, shortened.</sub>
+
+It also writes `cbom.json`, an inventory in the CycloneDX format that SBOM tools read.
+
+| I want to… | Add |
+|---|---|
+| Get a report I can hand to someone | `--report=PQC-REPORT.md` |
+| Go through the NSA's December 2026 advisory item by item | `--advisory=nsa-immediate-actions --report=PQC-REPORT.md` |
+| Compare with national guides (US, Germany, France, UK, Australia, Canada, Saudi Arabia) | `--profile=all --report=PQC-REPORT.md` |
+| Scan another folder | the folder: `… pqc-readiness-action ../my-service` |
+| See every option | `--help` |
+
+**What it cannot tell you.** It reads source code and configuration, not running servers, network
+traffic, hardware or closed software. Zero findings means nothing matched, not that you are safe. It is
+not a certification. [More limits](#what-it-is-not).
+
+### On every push, with GitHub Actions
 
 ```yaml
 - uses: johnInarti/pqc-readiness-action@v1
 ```
 
-That's it.
-
-For a tool whose whole pitch is that nothing leaves your runner, pin the commit rather than the
-tag — a tag can be moved, a SHA cannot. This action has no dependencies at all: only Node
-built-ins and its own files (the national-profile module and its JSON data are loaded only when you
-set `profile`), so the SHA is the entire trust boundary.
+A tag can be moved and a commit cannot, so pin the commit if you want to be sure which code runs:
 
 ```yaml
 - uses: johnInarti/pqc-readiness-action@8033654f2bf20e6c453716345ac7a48928ba9c5c  # v1.8.1
 ```
 
-The scan writes `cbom.json` and prints an inventory in your job summary.
+[Full workflow and options](#usage) · [Stop new findings without fixing the old ones first](#the-ratchet-the-gate-you-can-actually-switch-on)
+
+### Without downloading from npx, or on a machine with no internet
+
+The scanner has no dependencies. Clone or copy this repository, read it, and run it with Node:
+
+```sh
+node pqc-readiness-action/cli.mjs /path/to/your/project
+```
 
 ---
 
@@ -70,7 +120,7 @@ Stated plainly, because an inventory you can't trust is worse than none:
   clean-looking report. Every CBOM states which directory names were skipped, and the
   occurrence count is the true total even when only the first 25 locations are listed.
 - **Not a secret collector.** It reads your files in your runner and uploads nothing.
-  There is no account, no API key, and no telemetry. Read `scan.mjs` — it is one file.
+  There is no account, no API key, and no telemetry. Read `scan.mjs` and the modules next to it.
 
 ## Not every finding is equally urgent
 
@@ -171,7 +221,7 @@ verbatim quote from the official document**, with the URL, the version and the s
 ```
 
 ```sh
-node scan.mjs --path=. --profile=all --report=PQC-REPORT.md
+npx github:johnInarti/pqc-readiness-action --profile=all --report=PQC-REPORT.md
 ```
 
 | `profile` | Guide | Source read (3 Dec 2026) | Hybrid key exchange | Long-term targets it states |

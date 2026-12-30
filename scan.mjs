@@ -339,6 +339,12 @@ const HYBRID_KEX = /(?<![A-Za-z0-9])(?:mlkem768[-_]?x25519|mlkem768[-_]?nistp256
 const LIST_BREAK = /[^\w.@:,\/"'`|+*?^\-\s]|(?<=\w)\s+(?=\w)/g;
 /** ECDSA-family matches that are only a curve name, which in a list of groups is a key exchange. */
 const CURVE_NAME = /^(?:secp\d+r1|prime\d+v\d|P-?\d+|nistp\d+|X9_62_PRIME256V1)$/i;
+/**
+ * nginx names its group directive `ssl_ecdh_curve`, so a server that offers ONLY hybrids still had "ecdh" on
+ * the line. The directive is masked only when every group in it is one of the hybrids above.
+ */
+const NGINX_GROUPS = /(?<![A-Za-z0-9_])ssl_ecdh_curve(?=\s+["']?([\w.:-]{1,400})["']?\s*;)/gi;
+const ONLY_HYBRIDS = new RegExp(`^(?:${HYBRID_KEX.source})(?::(?:${HYBRID_KEX.source}))*$`, 'i');
 /** The hybrid names of a line, and which list of the line each position belongs to. Linear in the line. */
 function hybridSpans(line) {
   const names = [...line.matchAll(HYBRID_KEX)].map((m) => [m.index, m.index + m[0].length]);
@@ -349,6 +355,8 @@ function hybridSpans(line) {
   const at = cursor();
   // `KexAlgorithms -list` REMOVES the methods from OpenSSH's defaults: nothing in it is offered.
   const lists = /KexAlgorithms[\s="']+-/i.test(line) ? new Set() : new Set(names.map(([a]) => at(a)));
+  for (const m of line.matchAll(NGINX_GROUPS)) if (ONLY_HYBRIDS.test(m[1])) names.push([m.index, m.index + m[0].length]);
+  names.sort((x, y) => x[0] - y[0]);
   return { names, lists, cursor };
 }
 
@@ -1898,7 +1906,7 @@ if (certSum) { for (const l of CERTS.mod.logLines(certSum)) console.log(dim(l));
 console.log(dim('  Deadline: NIST IR 8547 deprecates these after 2030 and disallows them after 2035.'));
 console.log(dim(SEAL
   ? '  This inventory is free and ran entirely in your runner. seal: true, so a redacted copy is sent next.'
-  : '  This inventory is free and runs entirely in your runner. Nothing was uploaded.'));
+  : `  This inventory is free and runs entirely ${globalThis.PQC_CLI ? 'on this machine' : 'in your runner'}. Nothing was uploaded.`));
 console.log('');
 
 /**

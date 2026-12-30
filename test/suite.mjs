@@ -2926,6 +2926,82 @@ check('evidence CBOM: a committed evidence CBOM is not scanned as code on the ne
   });
 }
 
+check('nginx: ssl_ecdh_curve with only hybrid groups is not ECDH; with any classical group it still is', () => {
+  const names = (line) => { const d = fixture('ngx', { 'nginx.conf': `${line}\n` }); run([`--path=${d}`, '--output=ngx.json']); return vulnNames(cbom('ngx.json')).join(); };
+  for (const l of ['ssl_ecdh_curve X25519MLKEM768;', '  ssl_ecdh_curve "X25519MLKEM768:SecP256r1MLKEM768";', 'ssl_ecdh_curve X25519MLKEM768; ssl_ecdh_curve SecP384r1MLKEM1024;']) assert(names(l) === '', `${l} -> ${names(l)}`);
+  for (const l of ['ssl_ecdh_curve X25519MLKEM768:X25519;', 'ssl_ecdh_curve X25519MLKEM768:prime256v1;', 'ssl_ecdh_curve auto;', 'ssl_ecdh_curve X25519MLKEM768:auto;',
+    'ssl_ecdh_curve X25519MLKEM768; # ecdh\nconst k = createECDH(c); // X25519MLKEM768', 'ssl_ecdh_curve secp384r1; ssl_ecdh_curve X25519MLKEM768;']) assert(/ECDH/.test(names(l)), `${l} -> ${names(l)}`);
+});
+
+// ───────────────────────── Command line ─────────────────────────
+const CLI = path.join(HERE, '..', 'cli.mjs');
+function cli(args, env = {}, cwd = WORK) {
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
+  return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
+}
+const PKG = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8'));
+
+check('command line: --help and --version print and write nothing', () => {
+  const d = path.join(WORK, fixture('cli-help', { 'a.js': 'crypto.createECDH("prime256v1");\n' }));
+  const h = cli(['--help'], {}, d);
+  assert(h.code === 0 && /Usage:/.test(h.out), `exit ${h.code}`);
+  const v = cli(['--version'], {}, d);
+  assert(v.code === 0 && v.out.trim() === PKG.version, v.out);
+  assert(fs.readdirSync(d).join() === 'a.js', 'a file was written');
+});
+
+check('command line: a mistyped, repeated or incomplete option stops with exit 2 and scans nothing', () => {
+  const d = path.join(WORK, fixture('cli-bad', { 'a.js': 'crypto.createECDH("prime256v1");\n' }));
+  for (const a of [['--fail-on-increse'], ['--seal=true'], ['--seal'], ['-x'], ['--report'], ['--report', '--calendar'], ['--output='],
+    ['--calendar=maybe'], ['.', '.'], ['--path=.', '.'], ['--report=a.md', '--report=b.md'], ['missing-folder'], ['a.js'], ['--constructor'], ['--__proto__=1']]) {
+    const r = cli(a, {}, d);
+    assert(r.code === 2, `${a.join(' ')} gave exit ${r.code}`);
+  }
+  assert(!/\x1b/.test(cli(['--\x1b[2Jx'], {}, d).out), 'a control character reached the terminal');
+  assert(fs.readdirSync(d).join() === 'a.js', 'a file was written');
+});
+
+check('command line: the scan is the same one the Action runs, in every way of writing the options', () => {
+  const d = fixture('cli-same', { 'a.js': 'crypto.createECDH("prime256v1");\n', 'b c/s.conf': 'ssl_groups X25519MLKEM768:X25519;\n' });
+  const norm = (f) => { const j = cbom(f); delete j.serialNumber; delete j.metadata.timestamp; return JSON.stringify(j); };
+  run([`--path=${d}`, '--output=cs0.json', '--report=cs0.md']);
+  [[d, '--output=cs1.json', '--report=cs1.md'], ['--output', 'cs2.json', '--report', 'cs2.md', d], ['--path', d, '--output=cs3.json', '--report=cs3.md']].forEach((a, i) => {
+    const r = cli(a);
+    assert(r.code === 0, r.out);
+    assert(norm(`cs${i + 1}.json`) === norm('cs0.json'), `${a.join(' ')} gave another inventory`);
+    assert(fs.existsSync(path.join(WORK, `cs${i + 1}.md`)), 'no report');
+  });
+  const w = cli([`${d}/b c`, '--output=cs4.json']);
+  assert(w.code === 0 && /on this machine/.test(w.out), w.out);
+});
+
+check('command line: the gates work, and a PQC_* variable left in the shell cannot switch them or send anything', () => {
+  const d = fixture('cli-gate', { 'a.js': 'crypto.createECDH("prime256v1");\n' });
+  assert(cli([d, '--output=cg.json', '--fail-on-findings']).code === 1, '--fail-on-findings did not stop');
+  assert(cli([d, '--output=cg.json', '--fail-on-findings=false']).code === 0, '=false was ignored');
+  assert(cli([d, '--output=cg.json', '--fail-on-increase']).code === 2, 'a gate without baseline passed');
+  assert(cli([d, '--output=cg.json', '--baseline=cg-b.json', '--write-baseline']).code === 0, 'no baseline');
+  fs.appendFileSync(path.join(WORK, d, 'a.js'), 'crypto.createECDH("secp384r1");\n');
+  assert(cli([d, '--output=cg.json', '--baseline=cg-b.json', '--fail-on-increase'], { PQC_FAIL_ON_INCREASE: 'false' }).code === 1, 'the variable switched the gate off');
+  const s = cli([d, '--output=cg.json'], { PQC_SEAL: 'true', FRACTALAI_BASE_URL: 'http://127.0.0.1:9' });
+  assert(s.code === 0 && /Nothing was uploaded/.test(s.out) && !/seal/i.test(s.out), s.out);
+});
+
+check('command line: its options are exactly those scan.mjs reads, except seal; versions and test count agree', () => {
+  const src = fs.readFileSync(SCAN, 'utf8');
+  const known = new Set([...src.matchAll(/input\('PQC_[A-Z_]+', '([a-z-]+)'/g)].map((m) => m[1]));
+  known.delete('seal'); known.delete('path');
+  const shown = new Set([...cli(['--help']).out.matchAll(/^ {2}--([a-z-]+)/gm)].map((m) => m[1]));
+  shown.delete('help');
+  assert([...known].sort().join() === [...shown].sort().join(), `scan: ${[...known].sort()} | help: ${[...shown].sort()}`);
+  assert(src.includes(`const TOOL_VERSION = '${PKG.version}';`), `package.json says ${PKG.version}`);
+  assert(!PKG.dependencies && !PKG.scripts, 'the package must have no dependencies and no install scripts');
+  const n = /`(\d+) checks passed/.exec(fs.readFileSync(path.join(HERE, '..', 'VERIFICACION.md'), 'utf8'))[1];
+  for (const f of ['README.md', 'README.es.md']) {
+    assert(fs.readFileSync(path.join(HERE, '..', f), 'utf8').includes(`verified%20locally-${n}%20checks`), `the badge in ${f} does not say ${n}`);
+  }
+});
+
 // ───────────────────────────── Result ─────────────────────────────
 fs.rmSync(WORK, { recursive: true, force: true });
 console.log('');
