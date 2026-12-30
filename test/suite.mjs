@@ -1135,7 +1135,7 @@ const goldenNorm = (s) => s
   .replace(/"(timestamp|created_at)": "[^"]+"/g, '"$1": "<time>"')
   .replace(/Generated \S+ by/g, 'Generated <time> by')
   .replace(/PQC_EOF_[0-9a-f]{32}/g, 'PQC_EOF_<rand>')
-  .replace(/1\.[345678]\.0/g, '<version>');
+  .replace(/1\.[345678]\.0|1\.8\.1/g, '<version>');
 
 check('without `profile`, every output is byte-identical to v1.3.0 (golden files from commit 3909a6c; v1.7.0 lowered the unparameterised PQC level on purpose)', () => {
   const GOLD = path.join(HERE, 'golden', 'v1.3.0');

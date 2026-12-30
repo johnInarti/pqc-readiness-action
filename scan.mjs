@@ -124,7 +124,7 @@ if (!SUBJECT_DETECT && ADVISORIES) SUBJECT_DETECT = await import('./profiles.mjs
  * el log no lo decía. Ahora solo se acepta https y SIEMPRE se imprime el destino antes de enviar.
  */
 /** Una sola fuente de verdad: el CBOM y el SARIF deben declarar la MISMA version. */
-const TOOL_VERSION = '1.8.0';
+const TOOL_VERSION = '1.8.1';
 
 const DEFAULT_API = 'https://fractalai.net.co';
 let API = DEFAULT_API;

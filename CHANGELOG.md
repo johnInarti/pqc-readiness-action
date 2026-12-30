@@ -5,7 +5,7 @@ built-ins and its own files — so the SHA is the entire trust boundary.
 
 ---
 
-## Unreleased
+## v1.8.1 (2026-12-30)
 
 ### Hybrid names with a curve inside, and the classical fallback / Nombres híbridos con una curva dentro, y la alternativa clásica
 
